@@ -1,0 +1,589 @@
+import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ErrorCode } from '@zhilv/contracts';
+import type {
+  Condition,
+  ConstraintReport,
+  HomeTrip,
+  MemberRole,
+  NodeCandidate,
+  NodeSource,
+  NodeType,
+  ReplaceNodeInput,
+  TimeConfidence,
+  TripChangeEntry,
+  TripDetail,
+  TripDay,
+  TripNode,
+  UpdateNodeInput,
+  ValidationResult,
+} from '@zhilv/contracts';
+import type { GenerateAccepted, GenerateTripInput, TripListEntry } from '@zhilv/contracts';
+import { TripRepository } from './trip.repository';
+import { TripEditRepository, type NodeSnapshot } from './trip-edit.repository';
+import { TripGeneratorService } from './trip-generator.service';
+import { QueueService, TaskService, TRIP_GENERATE_JOB } from '../../shared/queue/queue.module';
+
+/** D2 规划域：行程生成与读取（M07 / M08） */
+@Injectable()
+export class TripService {
+  private readonly logger = new Logger(TripService.name);
+
+  constructor(
+    private readonly repo: TripRepository,
+    private readonly editRepo: TripEditRepository,
+    private readonly generator: TripGeneratorService,
+    private readonly tasks: TaskService,
+    private readonly queue: QueueService,
+  ) {}
+
+  /** 提交生成：立即返回 taskId，由 worker 异步执行（04 §3.3） */
+  async requestGenerate(userId: number, input: GenerateTripInput): Promise<GenerateAccepted> {
+    const taskId = await this.tasks.create('queued');
+    await this.queue.add(TRIP_GENERATE_JOB, {
+      taskId,
+      ownerId: userId,
+      condition: input.condition,
+    });
+    this.logger.log(`生成任务已入队 taskId=${taskId} owner=${userId}`);
+    return { taskId, status: 'running', estimatedSeconds: 3 };
+  }
+
+  /** 由 worker 调用 */
+  async runGeneration(taskId: number, ownerId: number, condition: Condition): Promise<void> {
+    try {
+      await this.tasks.progress(taskId, 30, 'planning');
+      const tripId = await this.generator.generate(condition, ownerId);
+      await this.tasks.succeed(taskId, { tripId });
+    } catch (error) {
+      const message = (error as Error).message ?? '生成失败';
+      this.logger.error(`生成任务失败 taskId=${taskId}: ${message}`);
+      await this.tasks.fail(taskId, ErrorCode.InvalidCondition, message);
+      throw error;
+    }
+  }
+
+  async getDetail(tripId: number, userId: number): Promise<TripDetail> {
+    const trip = await this.repo.findTrip(tripId);
+    // 草稿仅创建者可见（BR-18）；不存在与无权访问一律 404，不暴露存在性
+    if (!trip || (trip.status === 'draft' && Number(trip.owner_id) !== userId)) {
+      throw new NotFoundException({ code: ErrorCode.NotFound, message: '行程不存在' });
+    }
+
+    const visible = await this.repo.isVisibleTo(tripId, userId);
+    if (!visible) {
+      throw new NotFoundException({ code: ErrorCode.NotFound, message: '行程不存在' });
+    }
+
+    const [segments, days, nodes, members] = await Promise.all([
+      this.repo.listSegments(tripId),
+      this.repo.listDays(tripId),
+      this.repo.listNodes(tripId),
+      this.repo.listMembers(tripId),
+    ]);
+
+    const nodesByDay = new Map<number, TripNode[]>();
+    for (const node of nodes) {
+      const mapped: TripNode = {
+        id: Number(node.id),
+        seq: Number(node.seq),
+        nodeType: node.node_type as NodeType,
+        poiId: node.poi_id === null ? null : Number(node.poi_id),
+        name: node.name,
+        startTime: trimTime(node.start_time),
+        endTime: trimTime(node.end_time),
+        durationMinutes: node.duration_minutes === null ? null : Number(node.duration_minutes),
+        costAmount: Number(node.cost_amount).toFixed(2),
+        transport:
+          node.transport_mode === null
+            ? null
+            : { mode: node.transport_mode, minutes: Number(node.transport_minutes ?? 0) },
+        timeConfidence: node.time_confidence as TimeConfidence,
+        reasonText: node.reason_text,
+        sourceType: node.source_type as NodeSource,
+        isPendingInfo: node.is_pending_info,
+      };
+      const list = nodesByDay.get(Number(node.trip_day_id)) ?? [];
+      list.push(mapped);
+      nodesByDay.set(Number(node.trip_day_id), list);
+    }
+
+    const mappedDays: TripDay[] = days.map((day) => ({
+      id: Number(day.id),
+      dayIndex: Number(day.day_index),
+      date: toDateString(day.trip_date),
+      cityLabel: day.city_label,
+      citySegmentId: Number(day.city_segment_id),
+      dayCost: Number(day.day_cost).toFixed(2),
+      nodes: nodesByDay.get(Number(day.id)) ?? [],
+    }));
+
+    const spent = nodes.reduce((sum, node) => sum + Number(node.cost_amount), 0);
+    const budgetAmount = Number(trip.budget_amount);
+    const myRole: MemberRole = Number(trip.owner_id) === userId ? 'owner' : 'member';
+
+    return {
+      id: Number(trip.id),
+      title: trip.title,
+      status: trip.status,
+      startDate: toDateString(trip.start_date),
+      endDate: toDateString(trip.end_date),
+      dayCount: Number(trip.day_count),
+      cities: segments.map((segment) => segment.city_name).join(' · '),
+      inputSource: trip.input_source as TripDetail['inputSource'],
+      condition: trip.condition_snapshot,
+      travelers: trip.travelers as unknown as TripDetail['travelers'],
+      budgetAmount: budgetAmount.toFixed(2),
+      spentAmount: spent.toFixed(2),
+      budget: {
+        amount: budgetAmount.toFixed(2),
+        spent: spent.toFixed(2),
+        remaining: (budgetAmount - spent).toFixed(2),
+        isEstimated: trip.budget_is_estimated,
+      },
+      constraintReport: trip.constraint_report as ConstraintReport,
+      days: mappedDays,
+      members,
+      myRole,
+      canEdit: myRole === 'owner' && trip.status !== 'archived',
+    } as TripDetail;
+  }
+
+  async listTrips(userId: number): Promise<TripListEntry[]> {
+    const rows = await this.repo.listTripsOfUser(userId, 50);
+    return (rows as Array<{
+      id: number;
+      title: string;
+      status: string;
+      start_date: Date;
+      end_date: Date;
+      day_count: number;
+      budget_amount: string;
+      spent: string;
+      cities: string | null;
+    }>).map((row) => ({
+      id: Number(row.id),
+      title: row.title,
+      status: row.status,
+      startDate: toDateString(row.start_date),
+      endDate: toDateString(row.end_date),
+      dayCount: Number(row.day_count),
+      cities: row.cities,
+      spentAmount: Number(row.spent).toFixed(2),
+      budgetAmount: Number(row.budget_amount).toFixed(2),
+    }));
+  }
+
+  async listRecentTrips(userId: number, limit = 3): Promise<HomeTrip[]> {
+    return this.repo.listRecentTrips(userId, limit);
+  }
+
+  async getLastCondition(userId: number): Promise<Condition | null> {
+    return this.repo.findLastCondition(userId);
+  }
+
+  /* ------------------------------ M08 编辑 ------------------------------ */
+
+  /** 草稿转正式：仅创建者，且状态必须是 draft */
+  async confirm(tripId: number, userId: number): Promise<TripDetail> {
+    const { trip, role } = await this.requireTrip(tripId, userId);
+    if (role !== 'owner') {
+      throw new ConflictException({ code: ErrorCode.Forbidden, message: '仅创建者可以保存行程' });
+    }
+    if (trip.status !== 'draft') {
+      throw new ConflictException({
+        code: ErrorCode.TripNotEditable,
+        message: '只有草稿可以保存为正式行程',
+      });
+    }
+    const ok = await this.editRepo.confirmTrip(tripId);
+    if (!ok) {
+      throw new ConflictException({ code: ErrorCode.Conflict, message: '行程状态已变化，请刷新' });
+    }
+    return this.getDetail(tripId, userId);
+  }
+
+  async updateTitle(tripId: number, userId: number, title: string): Promise<TripDetail> {
+    const { trip, role } = await this.requireEditable(tripId, userId);
+    await this.editRepo.updateTitle(tripId, title);
+    await this.editRepo.insertChangeLog({
+      tripId,
+      actorId: userId,
+      actorRole: role,
+      changeType: 'condition_change',
+      before: { title: trip.title },
+      after: { title },
+    });
+    return this.getDetail(tripId, userId);
+  }
+
+  async remove(tripId: number, userId: number): Promise<void> {
+    const { role } = await this.requireTrip(tripId, userId);
+    if (role !== 'owner') {
+      throw new ConflictException({ code: ErrorCode.Forbidden, message: '仅创建者可以删除行程' });
+    }
+    await this.editRepo.softDelete(tripId);
+    this.logger.warn(`行程已软删除 tripId=${tripId}（30 天后清理）`);
+  }
+
+  async copy(tripId: number, userId: number, title?: string): Promise<number> {
+    const { trip } = await this.requireTrip(tripId, userId);
+    const newTitle = title?.trim() || `${trip.title}（副本）`;
+    const newTripId = await this.editRepo.copyTrip(tripId, userId, newTitle);
+
+    // 复制的行程需要重算每天费用（节点是原样复制的，费用已带上）
+    await this.editRepo.recalcAllDayCosts(newTripId);
+    return newTripId;
+  }
+
+  async listChanges(tripId: number, userId: number): Promise<TripChangeEntry[]> {
+    await this.requireTrip(tripId, userId);
+    return this.editRepo.listChangeLogs(tripId, 50);
+  }
+
+  /** 修改节点：时间、时长、金额、名称；超预算默认拒绝（BR-13） */
+  async updateNode(
+    tripId: number,
+    nodeId: number,
+    userId: number,
+    input: UpdateNodeInput,
+  ): Promise<{ node: TripNode; validation: ValidationResult }> {
+    const { trip, role } = await this.requireEditable(tripId, userId);
+    const node = await this.requireNode(tripId, nodeId);
+    const travelers = this.travelerCount(trip);
+
+    const oldCost = Number(node.cost_amount);
+    const newCost = input.costAmount !== undefined ? Number(input.costAmount) : oldCost;
+    await this.guardBudget(trip, newCost - oldCost, input.allowOverBudget, travelers);
+
+    await this.editRepo.updateNode(nodeId, {
+      name: input.name,
+      startTime: input.startTime,
+      durationMinutes: input.durationMinutes,
+      costAmount: input.costAmount,
+      reasonText: input.name ? `手动调整：${input.name}` : undefined,
+    });
+    await this.editRepo.recalcDayCost(Number(node.trip_day_id));
+
+    await this.editRepo.insertChangeLog({
+      tripId,
+      actorId: userId,
+      actorRole: role,
+      changeType: input.startTime !== undefined || input.durationMinutes !== undefined ? 'node_time' : 'node_replace',
+      targetNodeId: nodeId,
+      before: { name: node.name, startTime: node.start_time, costAmount: node.cost_amount },
+      after: { name: input.name ?? node.name, startTime: input.startTime ?? node.start_time, costAmount: input.costAmount ?? node.cost_amount },
+    });
+
+    const updated = await this.requireNode(tripId, nodeId);
+    return {
+      node: this.toTripNode(updated),
+      validation: await this.validate(tripId, userId),
+    };
+  }
+
+  async removeNode(tripId: number, nodeId: number, userId: number): Promise<ValidationResult> {
+    const { role } = await this.requireEditable(tripId, userId);
+    const node = await this.requireNode(tripId, nodeId);
+
+    await this.editRepo.deleteNode(nodeId);
+    await this.editRepo.recalcDayCost(Number(node.trip_day_id));
+    await this.editRepo.insertChangeLog({
+      tripId,
+      actorId: userId,
+      actorRole: role,
+      changeType: 'node_remove',
+      targetNodeId: nodeId,
+      before: { name: node.name, costAmount: node.cost_amount },
+    });
+
+    return this.validate(tripId, userId);
+  }
+
+  /** 换一个：同城同类型候选 */
+  async listCandidates(
+    tripId: number,
+    nodeId: number,
+    userId: number,
+    limit = 5,
+  ): Promise<NodeCandidate[]> {
+    const { trip } = await this.requireTrip(tripId, userId);
+    const node = await this.requireNode(tripId, nodeId);
+    const cityCode = await this.editRepo.findPoiCity(Number(node.poi_id ?? 0));
+    if (!cityCode) return [];
+
+    const travelers = this.travelerCount(trip);
+    const currentCost = Number(node.cost_amount);
+    // 排除本行程已用过的点位，避免同一天出现两个相同活动
+    const usedNodes = await this.repo.listNodes(tripId);
+    const usedPoiIds = usedNodes
+      .map((item) => (item.poi_id === null ? null : Number(item.poi_id)))
+      .filter((id): id is number => id !== null);
+
+    const rows = await this.editRepo.listCandidates(
+      cityCode,
+      node.node_type,
+      node.poi_id === null ? null : Number(node.poi_id),
+      usedPoiIds,
+      limit,
+    );
+
+    return rows.map((item) => ({
+      ...item,
+      budgetDelta: (Number(item.avgCost) * travelers - currentCost).toFixed(2),
+    }));
+  }
+
+  /** 应用替换：保持原时段，时长取候选建议值 */
+  async replaceNode(
+    tripId: number,
+    nodeId: number,
+    userId: number,
+    input: ReplaceNodeInput,
+  ): Promise<{ node: TripNode; validation: ValidationResult }> {
+    const { trip, role } = await this.requireEditable(tripId, userId);
+    const node = await this.requireNode(tripId, nodeId);
+    const poi = await this.editRepo.findPoi(input.poiId);
+    if (!poi) {
+      throw new NotFoundException({ code: ErrorCode.NotFound, message: '候选内容不存在或已下架' });
+    }
+
+    const travelers = this.travelerCount(trip);
+    const newCost = Number(poi.avg_cost ?? 0) * travelers;
+    await this.guardBudget(trip, newCost - Number(node.cost_amount), input.allowOverBudget, travelers);
+
+    const duration = Number(poi.suggested_minutes ?? node.duration_minutes ?? 90);
+    const start = node.start_time?.slice(0, 5) ?? '09:00';
+    const end = addMinutes(start, duration);
+
+    await this.editRepo.replaceNode(nodeId, {
+      dayId: Number(node.trip_day_id),
+      poiId: Number(poi.id),
+      name: poi.name,
+      nodeType: poi.poi_type,
+      startTime: start,
+      endTime: end,
+      durationMinutes: duration,
+      costAmount: newCost.toFixed(2),
+      transportMode: node.transport_mode,
+      transportMinutes: node.transport_minutes,
+      timeConfidence: this.confidence(poi.open_hours, start, end),
+      reasonText: `已替换为 ${poi.name}`,
+    });
+
+    await this.editRepo.insertChangeLog({
+      tripId,
+      actorId: userId,
+      actorRole: role,
+      changeType: 'node_replace',
+      targetNodeId: nodeId,
+      before: { name: node.name, costAmount: node.cost_amount },
+      after: { name: poi.name, costAmount: newCost.toFixed(2) },
+    });
+
+    const updated = await this.requireNode(tripId, nodeId);
+    return {
+      node: this.toTripNode(updated),
+      validation: await this.validate(tripId, userId),
+    };
+  }
+
+  /** 校验：预算是否超、当天时间是否重叠 */
+  async validate(tripId: number, userId: number): Promise<ValidationResult> {
+    const { trip } = await this.requireTrip(tripId, userId);
+    const nodes = await this.repo.listNodes(tripId);
+    const budget = Number(trip.budget_amount);
+    const spent = nodes.reduce((sum, node) => sum + Number(node.cost_amount), 0);
+    const overAmount = Math.max(spent - budget, 0);
+
+    const byDay = new Map<number, typeof nodes>();
+    for (const node of nodes) {
+      const list = byDay.get(Number(node.trip_day_id)) ?? [];
+      list.push(node);
+      byDay.set(Number(node.trip_day_id), list);
+    }
+
+    let conflictMinutes = 0;
+    const conflictIds: number[] = [];
+    for (const list of byDay.values()) {
+      const timed = list
+        .filter((node) => node.start_time && node.end_time)
+        .sort((a, b) => String(a.start_time).localeCompare(String(b.start_time)));
+      for (let i = 1; i < timed.length; i += 1) {
+        const prevEnd = toMinutes(String(timed[i - 1].end_time));
+        const currentStart = toMinutes(String(timed[i].start_time));
+        if (prevEnd > currentStart) {
+          conflictMinutes += prevEnd - currentStart;
+          conflictIds.push(Number(timed[i - 1].id), Number(timed[i].id));
+        }
+      }
+    }
+
+    return {
+      budget: {
+        over: overAmount > 0,
+        overAmount: overAmount.toFixed(2),
+        requiresConcession: overAmount > 0,
+        spent: spent.toFixed(2),
+        budget: budget.toFixed(2),
+      },
+      timeConflict: {
+        detected: conflictMinutes > 0,
+        nodeIds: [...new Set(conflictIds)],
+        minutes: conflictMinutes,
+      },
+    };
+  }
+
+  /**
+   * BR-20：创建者注销时释放其行程。
+   * 有成员 → 自动转交给最早加入的人；没人接手 → 归档为只读。
+   * 由账号清理任务在匿名化之前调用（否则 owner_id 会指向已注销账号）。
+   */
+  async releaseOwnedTrips(userId: number): Promise<{ transferred: number; archived: number }> {
+    const trips = await this.editRepo.listOwnedActiveTrips(userId);
+    let transferred = 0;
+    let archived = 0;
+
+    for (const trip of trips) {
+      const nextOwner = await this.editRepo.findNextOwner(trip.id);
+      if (nextOwner !== null) {
+        await this.editRepo.transferOwner(trip.id, nextOwner, userId);
+        await this.editRepo.insertChangeLog({
+          tripId: trip.id,
+          actorId: userId,
+          actorRole: 'owner',
+          changeType: 'owner_transfer',
+          before: { ownerId: userId },
+          after: { ownerId: nextOwner, reason: 'creator_deactivated' },
+        });
+        transferred += 1;
+        continue;
+      }
+
+      await this.editRepo.archive(trip.id);
+      await this.editRepo.insertChangeLog({
+        tripId: trip.id,
+        actorId: userId,
+        actorRole: 'owner',
+        changeType: 'archive',
+        after: { reason: 'no_member_to_take_over' },
+      });
+      archived += 1;
+    }
+
+    if (transferred > 0 || archived > 0) {
+      this.logger.warn(
+        `释放注销用户的行程 userId=${userId} 转交=${transferred} 归档=${archived}`,
+      );
+    }
+    return { transferred, archived };
+  }
+
+  private async guardBudget(
+    trip: { budget_amount: string },
+    delta: number,
+    allowOverBudget: boolean,
+    travelers: number,
+  ): Promise<void> {
+    void travelers;
+    if (delta <= 0 || allowOverBudget) return;
+    throw new ConflictException({
+      code: ErrorCode.OverBudget,
+      message: '该修改会超出预算，请确认后重试',
+      data: { budget: Number(trip.budget_amount).toFixed(2), delta: delta.toFixed(2) },
+    });
+  }
+
+  private async requireTrip(tripId: number, userId: number) {
+    const trip = await this.repo.findTrip(tripId);
+    if (!trip) {
+      throw new NotFoundException({ code: ErrorCode.NotFound, message: '行程不存在' });
+    }
+    if (trip.status === 'draft' && Number(trip.owner_id) !== userId) {
+      throw new NotFoundException({ code: ErrorCode.NotFound, message: '行程不存在' });
+    }
+    const visible = await this.repo.isVisibleTo(tripId, userId);
+    if (!visible) {
+      throw new NotFoundException({ code: ErrorCode.NotFound, message: '行程不存在' });
+    }
+    const role: MemberRole = Number(trip.owner_id) === userId ? 'owner' : 'member';
+    return { trip, role };
+  }
+
+  /** 可编辑：草稿仅创建者；已归档/已删除不可改 */
+  private async requireEditable(tripId: number, userId: number) {
+    const { trip, role } = await this.requireTrip(tripId, userId);
+    if (trip.status !== 'draft' && trip.status !== 'confirmed') {
+      throw new ConflictException({
+        code: ErrorCode.TripNotEditable,
+        message: '当前行程不可编辑',
+      });
+    }
+    return { trip, role };
+  }
+
+  private async requireNode(tripId: number, nodeId: number): Promise<NodeSnapshot> {
+    const node = await this.editRepo.findNode(nodeId, tripId);
+    if (!node) {
+      throw new NotFoundException({ code: ErrorCode.NotFound, message: '行程节点不存在' });
+    }
+    return node;
+  }
+
+  private travelerCount(trip: { travelers: Record<string, unknown> }): number {
+    const travelers = trip.travelers as { adults?: number; children?: number; elders?: number };
+    return (travelers.adults ?? 0) + (travelers.children ?? 0) + (travelers.elders ?? 0) || 1;
+  }
+
+  private confidence(openHours: string | null, start: string, end: string): 'verified' | 'estimate' {
+    if (!openHours) return 'estimate';
+    if (openHours.includes('全天')) return 'verified';
+    const match = openHours.match(/(\d{2}):(\d{2})\s*-\s*(\d{2}):(\d{2})/);
+    if (!match) return 'estimate';
+    const open = Number(match[1]) * 60 + Number(match[2]);
+    const close = Number(match[3]) * 60 + Number(match[4]);
+    return toMinutes(start) >= open && toMinutes(end) <= close ? 'verified' : 'estimate';
+  }
+
+  private toTripNode(node: NodeSnapshot): TripNode {
+    return {
+      id: Number(node.id),
+      seq: 0,
+      nodeType: node.node_type as NodeType,
+      poiId: node.poi_id === null ? null : Number(node.poi_id),
+      name: node.name,
+      startTime: node.start_time?.slice(0, 5) ?? null,
+      endTime: node.end_time?.slice(0, 5) ?? null,
+      durationMinutes: node.duration_minutes === null ? null : Number(node.duration_minutes),
+      costAmount: Number(node.cost_amount).toFixed(2),
+      transport:
+        node.transport_mode === null
+          ? null
+          : { mode: node.transport_mode, minutes: Number(node.transport_minutes ?? 0) },
+      timeConfidence: node.time_confidence as TimeConfidence,
+      reasonText: node.reason_text,
+      sourceType: 'manual' as NodeSource,
+      isPendingInfo: false,
+    };
+  }
+}
+
+function addMinutes(time: string, minutes: number): string {
+  const total = toMinutes(time) + minutes;
+  const hour = Math.floor(total / 60) % 24;
+  const minute = total % 60;
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}
+
+function toMinutes(time: string): number {
+  const [hour, minute] = time.split(':').map(Number);
+  return hour * 60 + minute;
+}
+function toDateString(value: string | Date): string {
+  return typeof value === 'string' ? value : value.toISOString().slice(0, 10);
+}
+
+/** pg 的 time 类型返回 HH:mm:ss，接口只暴露 HH:mm */
+function trimTime(value: string | null): string | null {
+  return value ? value.slice(0, 5) : null;
+}

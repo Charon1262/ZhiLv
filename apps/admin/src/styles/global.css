@@ -1,0 +1,37 @@
+:root {
+  font-family:
+    'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, -apple-system, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--zl-bg-page);
+  color: var(--zl-text-1);
+}
+
+.page-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: var(--zl-space-4);
+}
+
+.page-title {
+  margin: 0;
+  font-size: var(--zl-font-xl);
+  font-weight: 600;
+}
+
+.page-desc {
+  margin: var(--zl-space-1) 0 0;
+  color: var(--zl-text-3);
+  font-size: var(--zl-font-sm);
+}

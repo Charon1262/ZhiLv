@@ -1,0 +1,24 @@
+import { Module } from '@nestjs/common';
+import { ContentModule } from '../content/content.module';
+import { ChatModule } from './chat/chat.module';
+import { CollabModule } from './collab/collab.module';
+import { GuideModule } from './import/guide.module';
+import { PlanModule } from './plan.module';
+import { TaskController } from './task.controller';
+import { TripController } from './trip.controller';
+import { TripEditRepository } from './trip-edit.repository';
+import { TripGeneratorService } from './trip-generator.service';
+import { TripRepository } from './trip.repository';
+import { TripService } from './trip.service';
+
+/**
+ * D2 规划域：M04 条件输入、M05 对话、M06 攻略导入、M07 生成、M08 行程编辑。
+ * M09 AI 调整助手在后续落地。
+ */
+@Module({
+  imports: [ContentModule, PlanModule, ChatModule, GuideModule, CollabModule],
+  controllers: [TripController, TaskController],
+  providers: [TripRepository, TripEditRepository, TripService, TripGeneratorService],
+  exports: [TripService, TripGeneratorService],
+})
+export class PlanningModule {}

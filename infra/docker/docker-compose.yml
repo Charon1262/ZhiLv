@@ -1,0 +1,115 @@
+# =====================================================================
+# 知旅 · 本地基础设施（PostgreSQL 16 / Redis 7 / MinIO）
+# 对应设计：docs/design/02.整体架构设计.md §2.5、docs/design/03.数据库设计.md
+#
+# 用法：
+#   docker compose -f infra/docker/docker-compose.yml up -d
+# 或在仓库根目录执行： pwsh scripts/deploy.ps1
+#
+# 说明：
+#   1. 首次启动会自动执行 scripts/sql/schema.sql（仅数据卷为空时执行一次）
+#   2. 数据库时区固定 UTC（timestamptz 存取），容器时区 Asia/Shanghai 便于看日志
+#   3. 三个服务均挂命名卷，down 不会丢数据；需要清库用 deploy.ps1 -Reset
+# =====================================================================
+
+name: zhilv
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: zhilv-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      TZ: Asia/Shanghai
+      PGTZ: UTC
+    command:
+      - postgres
+      - -c
+      - timezone=UTC
+      - -c
+      - max_connections=100
+      - -c
+      - log_min_duration_statement=500
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # 首次初始化时自动建表（schema.sql 内含 create extension pg_trgm）
+      - ../../scripts/sql/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 10s
+    networks:
+      - zhilv
+
+  redis:
+    image: redis:7-alpine
+    container_name: zhilv-redis
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - everysec
+      - --requirepass
+      - ${REDIS_PASSWORD}
+    environment:
+      TZ: Asia/Shanghai
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "--no-auth-warning", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    networks:
+      - zhilv
+
+  minio:
+    # MinIO 官方镜像已于 2025 年下架（Docker Hub 与 dl.min.io 均不可用），
+    # 改用 Bitnami 归档镜像，内含同版本 MinIO 服务端与 mc 客户端。
+    image: bitnamilegacy/minio:latest
+    container_name: zhilv-minio
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      # 启动时自动创建桶，省掉额外的一次性 init 容器
+      MINIO_DEFAULT_BUCKETS: ${MINIO_BUCKET}
+      TZ: Asia/Shanghai
+    ports:
+      - "127.0.0.1:${MINIO_API_PORT:-9000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - miniodata:/bitnami/minio/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/minio/health/live || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks:
+      - zhilv
+
+networks:
+  zhilv:
+    name: zhilv
+    driver: bridge
+
+volumes:
+  pgdata:
+    name: zhilv-pgdata
+  redisdata:
+    name: zhilv-redisdata
+  miniodata:
+    name: zhilv-miniodata

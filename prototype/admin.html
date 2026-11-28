@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>知旅 · 运营后台原型</title>
+<link rel="stylesheet" href="assets/base.css" />
+<link rel="stylesheet" href="assets/admin.css" />
+<style>
+  .icon{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+  .icon--sm{width:14px;height:14px}
+</style>
+</head>
+<body class="proto-admin">
+
+<svg style="display:none" aria-hidden="true">
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+  <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 12V5a2 2 0 0 1 2-2h7l9 9-9 9-9-9z"/><circle cx="8" cy="8" r="1.4"/></symbol>
+  <symbol id="i-msg" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H8l-4 2 1-4a8 8 0 1 1 16-6z"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7L11.5 7"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.5-1.5"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><path d="M17 6.5a3 3 0 0 1 0 5.8M18.5 14.6c1.9.6 3 2.2 3 4.4"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4l9 15.5H3L12 4z"/><path d="M12 10v4.5M12 17h.01"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 5v6h-6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+</svg>
+
+<aside class="sidebar">
+  <div class="sidebar__brand">
+    <div class="sidebar__logo">知</div>
+    <div>
+      <div class="sidebar__name">知旅</div>
+      <div class="sidebar__sub">运营后台</div>
+    </div>
+  </div>
+
+  <div class="nav-group">概览</div>
+  <a class="nav-item is-on" data-page="dashboard"><svg class="icon"><use href="#i-chart"/></svg>数据看板</a>
+
+  <div class="nav-group">内容</div>
+  <a class="nav-item" data-page="content"><svg class="icon"><use href="#i-db"/></svg>内容校准<span class="nav-item__count">27</span></a>
+  <a class="nav-item" data-page="tags"><svg class="icon"><use href="#i-tag"/></svg>标签库</a>
+  <a class="nav-item" data-page="tips"><svg class="icon"><use href="#i-msg"/></svg>贴士素材</a>
+  <a class="nav-item" data-page="links"><svg class="icon"><use href="#i-link"/></svg>外链管理</a>
+
+  <div class="nav-group">账号与审计</div>
+  <a class="nav-item" data-page="users"><svg class="icon"><use href="#i-users"/></svg>用户与日志</a>
+
+  <div class="sidebar__foot">
+    原型演示 · 数据均为模拟<br />
+    当前账号：内容运营（周敏）
+  </div>
+</aside>
+
+<div class="main">
+  <div class="topbar">
+    <div class="crumb">知旅 / <b id="crumb">数据看板</b></div>
+    <div class="topbar__right">
+      <span class="env-tag">演示环境</span>
+      <div class="avatar-sm">周</div>
+    </div>
+  </div>
+
+  <div class="content" id="content">
+
+    <!-- ================= 看板 ================= -->
+    <section class="panel-page" data-page="dashboard">
+      <div class="page-head">
+        <div>
+          <h1>数据看板</h1>
+          <p>只用于回答两个问题：方案有没有被采用、内容供给是否健康</p>
+        </div>
+        <div class="page-head__actions">
+          <select class="select" style="width:auto;height:34px;font-size:12.5px"><option>最近 7 天</option><option>最近 30 天</option></select>
+        </div>
+      </div>
+
+      <div class="banner">
+        <svg class="icon icon--sm"><use href="#i-info"/></svg>
+        <span>指标口径：生成 → 编辑 → 保存 → 导出 → 收藏，任一环缺失都会让「采用率」失去解释力。口径文档见需求文档 4.20。</span>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="kpi__label">方案生成</div>
+          <div class="kpi__value">1,284</div>
+          <div class="kpi__foot"><span class="trend-up">+12.4%</span> 环比上周</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi__label">保存为我的行程</div>
+          <div class="kpi__value">38.6%</div>
+          <div class="kpi__foot"><span class="trend-up">+2.1pt</span> 生成→保存转化</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi__label">导出 PDF</div>
+          <div class="kpi__value">412</div>
+          <div class="kpi__foot">占保存行程 83%</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi__label">待校准内容</div>
+          <div class="kpi__value" style="color:var(--warn)">27</div>
+          <div class="kpi__foot"><span class="trend-down">+5</span> 较昨日新增</div>
+        </div>
+      </div>
+
+      <div class="cols-2 mt-16">
+        <div class="panel">
+          <div class="panel__head">
+            <div class="panel__title">近 7 天方案生成</div>
+            <div class="panel__sub">单位：次</div>
+          </div>
+          <div class="panel__body">
+            <div class="bars" id="genBars"></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel__head">
+            <div class="panel__title">内容供给健康度</div>
+            <div class="panel__sub">已开通 4 城</div>
+          </div>
+          <div class="panel__body">
+            <div class="city-row">
+              <div class="city-row__name">上海</div>
+              <div class="mini-track"><div class="mini-fill" style="width:92%"></div></div>
+              <div class="city-row__num">92% · 待校准 6</div>
+            </div>
+            <div class="city-row">
+              <div class="city-row__name">苏州</div>
+              <div class="mini-track"><div class="mini-fill" style="width:78%"></div></div>
+              <div class="city-row__num">78% · 待校准 11</div>
+            </div>
+            <div class="city-row">
+              <div class="city-row__name">杭州</div>
+              <div class="mini-track"><div class="mini-fill is-warn" style="width:61%"></div></div>
+              <div class="city-row__num">61% · 待校准 8</div>
+            </div>
+            <div class="city-row">
+              <div class="city-row__name">南京</div>
+              <div class="mini-track"><div class="mini-fill is-warn" style="width:54%"></div></div>
+              <div class="city-row__num">54% · 待校准 2</div>
+            </div>
+            <div class="banner banner--warn" style="margin:14px 0 0">
+              <svg class="icon icon--sm"><use href="#i-alert"/></svg>
+              <span>杭州、南京完整度低于 70%，生成结果会更多标注「信息有限」；建议开城前补齐开放时间与建议时长。</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel mt-16">
+        <div class="panel__head">
+          <div class="panel__title">待校准 / 异常清单</div>
+          <div class="panel__sub">按影响面排序</div>
+          <div style="margin-left:auto"><a class="btn btn--sm btn--ghost" data-page="content">进入校准台</a></div>
+        </div>
+        <div class="panel__body panel__body--flush">
+          <table class="table">
+            <thead><tr><th>内容</th><th>城市</th><th>问题</th><th>影响</th><th>发现时间</th></tr></thead>
+            <tbody>
+              <tr><td>平江路历史街区</td><td>苏州</td><td><span class="badge badge--warn">缺少建议时长</span></td><td>时段编排默认 1.5h</td><td>11-25 20:12</td></tr>
+              <tr><td>松鹤楼（观前街店）</td><td>苏州</td><td><span class="badge badge--bad">外链失效</span></td><td>C 端跳转失败</td><td>11-25 19:40</td></tr>
+              <tr><td>外滩精品民宿</td><td>上海</td><td><span class="badge badge--warn">缺少人均费用</span></td><td>预算核算偏差</td><td>11-25 18:22</td></tr>
+              <tr><td>山塘街</td><td>苏州</td><td><span class="badge badge--warn">疑似重复</span></td><td>同一 POI 两条记录</td><td>11-25 16:05</td></tr>
+              <tr><td>西园寺</td><td>苏州</td><td><span class="badge badge--neutral">评分异常</span></td><td>排序权重失真</td><td>11-24 21:30</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 内容校准 ================= -->
+    <section class="panel-page" data-page="content" hidden>
+      <div class="page-head">
+        <div>
+          <h1>内容校准台</h1>
+          <p>第三方为主、人工校准永久优先：同步不会覆盖已被人工修改的字段</p>
+        </div>
+        <div class="page-head__actions">
+          <button class="btn btn--ghost btn--sm" id="btnSync"><svg class="icon icon--sm"><use href="#i-refresh"/></svg>同步第三方</button>
+          <button class="btn btn--primary btn--sm"><svg class="icon icon--sm"><use href="#i-plus"/></svg>新增内容</button>
+        </div>
+      </div>
+
+      <div class="banner">
+        <svg class="icon icon--sm"><use href="#i-info"/></svg>
+        <span>内容默认可见，异常可下架。下架不会删除数据，可随时恢复；被下架的内容在 C 端任一入口都不可达。</span>
+      </div>
+
+      <div class="filters">
+        <div class="seg" id="cityFilter">
+          <button class="seg__item is-on" data-city="all">全部</button>
+          <button class="seg__item" data-city="上海">上海</button>
+          <button class="seg__item" data-city="苏州">苏州</button>
+          <button class="seg__item" data-city="杭州">杭州</button>
+          <button class="seg__item" data-city="南京">南京</button>
+        </div>
+        <select class="select"><option>全部问题类型</option><option>缺少字段</option><option>外链失效</option><option>疑似重复</option></select>
+        <input class="input" placeholder="搜索内容名称" />
+        <div class="filters__spacer"></div>
+        <span class="small muted">共 27 条待校准</span>
+      </div>
+
+      <div class="panel">
+        <table class="table" id="contentTable">
+          <thead>
+            <tr><th>内容</th><th>类型</th><th>城市</th><th>完整度</th><th>状态</th><th>最后校准</th><th></th></tr>
+          </thead>
+          <tbody>
+            <tr class="is-clickable" data-content="上海博物馆" data-city="上海" data-status="已校准">
+              <td><b>上海博物馆</b></td><td>景点</td><td>上海</td><td>92%</td>
+              <td><span class="badge badge--ok">已校准</span></td><td>11-24 · 周敏</td>
+              <td><button class="btn btn--xs btn--ghost">查看</button></td>
+            </tr>
+            <tr class="is-clickable" data-content="苏州博物馆" data-city="苏州" data-status="待校准">
+              <td><b>苏州博物馆</b></td><td>景点</td><td>苏州</td><td>78%</td>
+              <td><span class="badge badge--warn">待校准</span></td><td>—</td>
+              <td><button class="btn btn--xs btn--ghost">查看</button></td>
+            </tr>
+            <tr class="is-clickable" data-content="平江路历史街区" data-city="苏州" data-status="待校准">
+              <td><b>平江路历史街区</b></td><td>景点</td><td>苏州</td><td>64%</td>
+              <td><span class="badge badge--warn">待校准</span></td><td>—</td>
+              <td><button class="btn btn--xs btn--ghost">查看</button></td>
+            </tr>
+            <tr class="is-clickable" data-content="老吉士酒家" data-city="上海" data-status="已校准">
+              <td><b>老吉士酒家</b></td><td>餐饮</td><td>上海</td><td>88%</td>
+              <td><span class="badge badge--ok">已校准</span></td><td>11-22 · 周敏</td>
+              <td><button class="btn btn--xs btn--ghost">查看</button></td>
+            </tr>
+            <tr class="is-clickable" data-content="外滩精品民宿" data-city="上海" data-status="待校准">
+              <td><b>外滩精品民宿</b></td><td>住宿</td><td>上海</td><td>71%</td>
+              <td><span class="badge badge--warn">待校准</span></td><td>—</td>
+              <td><button class="btn btn--xs btn--ghost">查看</button></td>
+            </tr>
+            <tr class="is-clickable" data-content="拙政园" data-city="苏州" data-status="已校准">
+              <td><b>拙政园</b></td><td>景点</td><td>苏州</td><td>95%</td>
+              <td><span class="badge badge--ok">已校准</span></td><td>11-20 · 周敏</td>
+              <td><button class="btn btn--xs btn--ghost">查看</button></td>
+            </tr>
+            <tr class="is-clickable" data-content="松鹤楼（观前街店）" data-city="苏州" data-status="已下架">
+              <td><b>松鹤楼（观前街店）</b></td><td>餐饮</td><td>苏州</td><td>58%</td>
+              <td><span class="badge badge--bad">已下架</span></td><td>11-18 · 李航</td>
+              <td><button class="btn btn--xs btn--ghost">查看</button></td>
+            </tr>
+            <tr class="is-clickable" data-content="山塘街" data-city="苏州" data-status="待校准">
+              <td><b>山塘街</b></td><td>景点</td><td>苏州</td><td>66%</td>
+              <td><span class="badge badge--warn">待校准</span></td><td>—</td>
+              <td><button class="btn btn--xs btn--ghost">查看</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ================= 标签库 ================= -->
+    <section class="panel-page" data-page="tags" hidden>
+      <div class="page-head">
+        <div>
+          <h1>标签库</h1>
+          <p>四个域互相独立，生成匹配不跨域混用</p>
+        </div>
+        <div class="page-head__actions">
+          <button class="btn btn--ghost btn--sm">导入标签</button>
+        </div>
+      </div>
+
+      <div class="banner banner--warn">
+        <svg class="icon icon--sm"><use href="#i-alert"/></svg>
+        <span>维护权与审核流程尚未确认（需求文档 Q4）。当前演示口径：运营可新增，删除与修改归管理员。</span>
+      </div>
+
+      <div class="cols-2" style="grid-template-columns:repeat(2,1fr)">
+        <div class="tag-col">
+          <div class="tag-col__head"><div class="tag-col__title">人群</div><div class="tag-col__hint">12 个</div></div>
+          <div class="tag-list">
+            <span class="tag-pill">亲子 <button>×</button></span>
+            <span class="tag-pill">情侣 <button>×</button></span>
+            <span class="tag-pill">带老人 <button>×</button></span>
+            <span class="tag-pill">独自出行 <button>×</button></span>
+            <span class="tag-pill">朋友结伴 <button>×</button></span>
+          </div>
+          <div class="tag-add"><input class="input input--sm" placeholder="新增标签" /><button class="btn btn--sm btn--ghost">添加</button></div>
+        </div>
+
+        <div class="tag-col">
+          <div class="tag-col__head"><div class="tag-col__title">兴趣</div><div class="tag-col__hint">18 个</div></div>
+          <div class="tag-list">
+            <span class="tag-pill">美食 <button>×</button></span>
+            <span class="tag-pill">人文 <button>×</button></span>
+            <span class="tag-pill">自然 <button>×</button></span>
+            <span class="tag-pill">夜景 <button>×</button></span>
+            <span class="tag-pill">博物馆 <button>×</button></span>
+            <span class="tag-pill">园林 <button>×</button></span>
+            <span class="tag-pill">购物 <button>×</button></span>
+          </div>
+          <div class="tag-add"><input class="input input--sm" placeholder="新增标签" /><button class="btn btn--sm btn--ghost">添加</button></div>
+        </div>
+
+        <div class="tag-col">
+          <div class="tag-col__head"><div class="tag-col__title">节奏</div><div class="tag-col__hint">4 个</div></div>
+          <div class="tag-list">
+            <span class="tag-pill">慢节奏 <button>×</button></span>
+            <span class="tag-pill">紧凑 <button>×</button></span>
+            <span class="tag-pill">半日游 <button>×</button></span>
+            <span class="tag-pill">深度游 <button>×</button></span>
+          </div>
+          <div class="tag-add"><input class="input input--sm" placeholder="新增标签" /><button class="btn btn--sm btn--ghost">添加</button></div>
+        </div>
+
+        <div class="tag-col">
+          <div class="tag-col__head"><div class="tag-col__title">预算档</div><div class="tag-col__hint">4 个</div></div>
+          <div class="tag-list">
+            <span class="tag-pill">经济 <button>×</button></span>
+            <span class="tag-pill">舒适 <button>×</button></span>
+            <span class="tag-pill">品质 <button>×</button></span>
+            <span class="tag-pill">轻奢 <button>×</button></span>
+          </div>
+          <div class="tag-add"><input class="input input--sm" placeholder="新增标签" /><button class="btn btn--sm btn--ghost">添加</button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 贴士 ================= -->
+    <section class="panel-page" data-page="tips" hidden>
+      <div class="page-head">
+        <div>
+          <h1>贴士素材</h1>
+          <p>通用贴士按目的地挂载；场景贴士需配置触发条件，在行程展示时动态匹配</p>
+        </div>
+        <div class="page-head__actions">
+          <button class="btn btn--primary btn--sm"><svg class="icon icon--sm"><use href="#i-plus"/></svg>新增贴士</button>
+        </div>
+      </div>
+
+      <div class="banner">
+        <svg class="icon icon--sm"><use href="#i-info"/></svg>
+        <span>贴士不会写入行程节点：用户改了行程，触发条件会重新匹配；同一贴士同一天不重复展示。</span>
+      </div>
+
+      <div class="panel">
+        <table class="table">
+          <thead><tr><th>贴士</th><th>挂载</th><th>触发条件</th><th>优先级</th><th>状态</th><th></th></tr></thead>
+          <tbody>
+            <tr>
+              <td><b>山塘街晚间人流</b></td><td>苏州 · 山塘街</td>
+              <td><span class="tag">人群：亲子</span> <span class="tag">时段：晚间</span> <span class="tag">类型：街区</span></td>
+              <td>高</td><td><span class="badge badge--ok">已上架</span></td>
+              <td><button class="btn btn--xs btn--ghost" data-toggle-tip>下架</button></td>
+            </tr>
+            <tr>
+              <td><b>园林建议早上入园</b></td><td>苏州 · 拙政园</td>
+              <td><span class="tag">时段：上午</span> <span class="tag">类型：园林</span></td>
+              <td>中</td><td><span class="badge badge--ok">已上架</span></td>
+              <td><button class="btn btn--xs btn--ghost" data-toggle-tip>下架</button></td>
+            </tr>
+            <tr>
+              <td><b>儿童步行强度提醒</b></td><td>通用</td>
+              <td><span class="tag">人群：亲子</span> <span class="tag">类型：街区</span></td>
+              <td>高</td><td><span class="badge badge--ok">已上架</span></td>
+              <td><button class="btn btn--xs btn--ghost" data-toggle-tip>下架</button></td>
+            </tr>
+            <tr>
+              <td><b>博物馆预约提醒</b></td><td>苏州 · 苏州博物馆</td>
+              <td><span class="tag">类型：博物馆</span></td>
+              <td>高</td><td><span class="badge badge--neutral">已下架</span></td>
+              <td><button class="btn btn--xs btn--ghost" data-toggle-tip>上架</button></td>
+            </tr>
+            <tr>
+              <td><b>11 月末昼夜温差</b></td><td>上海 · 苏州</td>
+              <td><span class="tag">时段：全天</span></td>
+              <td>中</td><td><span class="badge badge--ok">已上架</span></td>
+              <td><button class="btn btn--xs btn--ghost" data-toggle-tip>下架</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ================= 外链 ================= -->
+    <section class="panel-page" data-page="links" hidden>
+      <div class="page-head">
+        <div>
+          <h1>外链管理</h1>
+          <p>站内不做交易，推荐结果以外部链接跳转；失效外链必须在用户点到之前被发现</p>
+        </div>
+        <div class="page-head__actions">
+          <button class="btn btn--ghost btn--sm" id="btnCheckAll"><svg class="icon icon--sm"><use href="#i-refresh"/></svg>立即检测</button>
+        </div>
+      </div>
+
+      <div class="banner banner--warn">
+        <svg class="icon icon--sm"><use href="#i-alert"/></svg>
+        <span>3 条外链失效，会直接造成用户点击后跳转失败；失效项同时进入待校准清单。</span>
+      </div>
+
+      <div class="panel">
+        <table class="table">
+          <thead><tr><th>内容</th><th>平台</th><th>地址</th><th>最后检测</th><th>状态</th><th></th></tr></thead>
+          <tbody>
+            <tr>
+              <td>上海博物馆</td><td>携程</td><td class="muted">you.ctrip.com/...</td><td>11-25 21:00</td>
+              <td><span class="badge badge--ok">有效</span></td><td><button class="btn btn--xs btn--ghost" data-check>检测</button></td>
+            </tr>
+            <tr>
+              <td>松鹤楼（观前街店）</td><td>美团</td><td class="muted">meituan.com/...</td><td>11-25 21:00</td>
+              <td><span class="badge badge--bad">失效</span></td><td><button class="btn btn--xs btn--ghost" data-check>重新检测</button></td>
+            </tr>
+            <tr>
+              <td>外滩精品民宿</td><td>飞猪</td><td class="muted">fliggy.com/...</td><td>11-25 21:00</td>
+              <td><span class="badge badge--ok">有效</span></td><td><button class="btn btn--xs btn--ghost" data-check>检测</button></td>
+            </tr>
+            <tr>
+              <td>拙政园</td><td>同程</td><td class="muted">ly.com/...</td><td>11-25 21:00</td>
+              <td><span class="badge badge--bad">失效</span></td><td><button class="btn btn--xs btn--ghost" data-check>重新检测</button></td>
+            </tr>
+            <tr>
+              <td>苏州博物馆</td><td>官方预约</td><td class="muted">szmuseum.com/...</td><td>11-25 21:00</td>
+              <td><span class="badge badge--ok">有效</span></td><td><button class="btn btn--xs btn--ghost" data-check>检测</button></td>
+            </tr>
+            <tr>
+              <td>山塘街</td><td>携程</td><td class="muted">you.ctrip.com/...</td><td>11-25 21:00</td>
+              <td><span class="badge badge--bad">失效</span></td><td><button class="btn btn--xs btn--ghost" data-check>重新检测</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ================= 用户与日志 ================= -->
+    <section class="panel-page" data-page="users" hidden>
+      <div class="page-head">
+        <div>
+          <h1>用户与日志</h1>
+          <p>游客账号只做查看与停用；后台不提供重置密码与代登录</p>
+        </div>
+      </div>
+
+      <div class="tabs-inline" id="userTabs">
+        <button class="is-on" data-tab="users">游客账号</button>
+        <button data-tab="logs">操作日志</button>
+      </div>
+
+      <div data-tab-panel="users">
+        <div class="filters">
+          <input class="input" placeholder="搜索手机号 / 昵称" />
+          <select class="select"><option>全部状态</option><option>正常</option><option>已停用</option></select>
+          <div class="filters__spacer"></div>
+          <span class="small muted">共 8,642 位游客</span>
+        </div>
+        <div class="panel">
+          <table class="table">
+            <thead><tr><th>手机号</th><th>昵称</th><th>注册时间</th><th>行程数</th><th>状态</th><th></th></tr></thead>
+            <tbody>
+              <tr><td class="mono">138****6621</td><td>林一</td><td>2026-09-12</td><td>3</td><td><span class="badge badge--ok">正常</span></td><td><button class="btn btn--xs btn--ghost" data-disable-user>停用</button></td></tr>
+              <tr><td class="mono">139****2044</td><td>陈默</td><td>2026-10-03</td><td>2</td><td><span class="badge badge--ok">正常</span></td><td><button class="btn btn--xs btn--ghost" data-disable-user>停用</button></td></tr>
+              <tr><td class="mono">186****7712</td><td>游客_7712</td><td>2026-11-20</td><td>0</td><td><span class="badge badge--ok">正常</span></td><td><button class="btn btn--xs btn--ghost" data-disable-user>停用</button></td></tr>
+              <tr><td class="mono">150****3389</td><td>测试账号</td><td>2026-08-01</td><td>12</td><td><span class="badge badge--bad">已停用</span></td><td><button class="btn btn--xs btn--ghost" data-disable-user>解封</button></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div data-tab-panel="logs" hidden>
+        <div class="banner">
+          <svg class="icon icon--sm"><use href="#i-info"/></svg>
+          <span>日志必须记录身份类型：同一账号可能同时是游客与运营，不区分身份就无法解释「他为什么能改景点库」。</span>
+        </div>
+        <div class="panel">
+          <table class="table">
+            <thead><tr><th>时间</th><th>操作人</th><th>身份</th><th>对象</th><th>动作</th><th>结果</th></tr></thead>
+            <tbody>
+              <tr><td>11-25 22:04</td><td>周敏</td><td><span class="badge badge--info">后台</span></td><td>平江路历史街区</td><td>校准字段「建议时长」</td><td><span class="dot dot--ok"></span>成功</td></tr>
+              <tr><td>11-25 21:58</td><td>林一</td><td><span class="badge badge--neutral">前台</span></td><td>上海 · 苏州 3天2晚</td><td>替换节点</td><td><span class="dot dot--ok"></span>成功</td></tr>
+              <tr><td>11-25 21:40</td><td>林一</td><td><span class="badge badge--neutral">前台</span></td><td>上海 · 苏州 3天2晚</td><td>邀请成员</td><td><span class="dot dot--ok"></span>成功</td></tr>
+              <tr><td>11-25 20:12</td><td>李航</td><td><span class="badge badge--info">后台</span></td><td>松鹤楼（观前街店）</td><td>下架内容</td><td><span class="dot dot--ok"></span>成功</td></tr>
+              <tr><td>11-25 19:03</td><td>系统</td><td><span class="badge badge--neutral">系统</span></td><td>苏州</td><td>第三方同步</td><td><span class="dot dot--warn"></span>部分失败（3 条）</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </div>
+</div>
+
+<!-- ================= 内容校准抽屉 ================= -->
+<div class="drawer-wrap" id="drawer">
+  <div class="drawer-backdrop" data-close-drawer></div>
+  <div class="drawer">
+    <div class="drawer__head">
+      <div class="grow">
+        <div class="h2" id="drawerTitle">平江路历史街区</div>
+        <div class="small muted mt-4" id="drawerSub">景点 · 苏州 · 第三方来源：高德 POI</div>
+      </div>
+      <button class="btn btn--sm btn--ghost" data-close-drawer><svg class="icon icon--sm"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="drawer__body">
+      <div class="banner banner--warn">
+        <svg class="icon icon--sm"><use href="#i-alert"/></svg>
+        <span>缺少「建议时长」：生成时会按同类平均 1.5 小时兜底，并在方案中标注时段为预估。</span>
+      </div>
+
+      <div class="field-row" data-field="名称">
+        <div class="field-row__name">名称 <span class="badge badge--neutral">第三方</span></div>
+        <div class="field-row__pair">
+          <div class="field-cell"><div class="field-cell__label">第三方值</div><div class="field-cell__value">平江路历史街区</div></div>
+          <div class="field-cell"><div class="field-cell__label">人工校准值</div><div class="field-cell__value muted">—</div></div>
+        </div>
+      </div>
+
+      <div class="field-row" data-field="开放时间">
+        <div class="field-row__name">开放时间 <span class="badge badge--neutral">第三方</span></div>
+        <div class="field-row__pair">
+          <div class="field-cell"><div class="field-cell__label">第三方值</div><div class="field-cell__value">全天开放</div></div>
+          <div class="field-cell"><div class="field-cell__label">人工校准值</div><div class="field-cell__value muted">—</div></div>
+        </div>
+      </div>
+
+      <div class="field-row" data-field="建议时长" data-editable>
+        <div class="field-row__name">建议时长 <span class="badge badge--warn">待校准</span></div>
+        <div class="field-row__pair">
+          <div class="field-cell"><div class="field-cell__label">第三方值</div><div class="field-cell__value muted">未提供</div></div>
+          <div class="field-cell"><div class="field-cell__label">人工校准值</div><div class="field-cell__value muted">点击「校准」填写</div></div>
+        </div>
+        <div class="mt-8"><button class="btn btn--xs btn--soft" data-calibrate>校准此字段</button></div>
+      </div>
+
+      <div class="field-row" data-field="人均费用">
+        <div class="field-row__name">人均费用 <span class="badge badge--ok">已人工校准</span></div>
+        <div class="field-row__pair">
+          <div class="field-cell"><div class="field-cell__label">第三方值</div><div class="field-cell__value">¥0</div></div>
+          <div class="field-cell"><div class="field-cell__label">人工校准值</div><div class="field-cell__value is-manual">¥0（免费街区）</div></div>
+        </div>
+      </div>
+
+      <div class="field-row" data-field="标签">
+        <div class="field-row__name">标签 <span class="badge badge--ok">已人工校准</span></div>
+        <div class="field-row__pair">
+          <div class="field-cell"><div class="field-cell__label">第三方值</div><div class="field-cell__value">景区</div></div>
+          <div class="field-cell"><div class="field-cell__label">人工校准值</div><div class="field-cell__value is-manual">人文 · 街区 · 慢节奏</div></div>
+        </div>
+      </div>
+
+      <div class="drawer__foot" style="padding:14px 0 0;border:0">
+        <button class="btn btn--ghost btn--sm">重新同步（不覆盖已校准字段）</button>
+      </div>
+    </div>
+    <div class="drawer__foot">
+      <button class="btn btn--danger btn--sm" id="btnOffline">下架内容</button>
+      <div class="grow"></div>
+      <button class="btn btn--ghost btn--sm" data-close-drawer>取消</button>
+      <button class="btn btn--primary btn--sm" id="btnSaveCalib">保存</button>
+    </div>
+  </div>
+</div>
+
+<script src="assets/admin.js"></script>
+</body>
+</html>

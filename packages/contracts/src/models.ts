@@ -1,0 +1,151 @@
+/**
+ * 领域模型类型（对应 docs/design/04.API接口设计.md §3 的响应体）。
+ * 只放三个端共用的结构，模块内部 DTO 不放这里。
+ */
+
+import type { InputSource, MemberRole, NodeSource, NodeType, TimeConfidence } from './enums';
+
+export interface Travelers {
+  adults: number;
+  children?: number;
+  elders?: number;
+  relation?: string;
+}
+
+export interface Prefs {
+  crowd?: string[];
+  interest?: string[];
+  pace?: string[];
+  budget?: string[];
+}
+
+/** 条件对象：表单 / 对话 / 导入三种入口统一收敛到这里 */
+export interface Condition {
+  destinations: string[];
+  startDate: string;
+  dayCount: number;
+  travelers: Travelers;
+  budgetAmount: string;
+  budgetEstimated?: boolean;
+  prefs?: Prefs;
+  mustVisit?: number[];
+}
+
+export interface ConstraintItem {
+  name: string;
+  satisfied: boolean;
+  gap?: string;
+  reason?: string;
+}
+
+export interface Downgrade {
+  from: string;
+  to: string;
+  saved: string;
+}
+
+export interface ConstraintReport {
+  items: ConstraintItem[];
+  downgrades?: Downgrade[];
+  concessions?: Array<{ at: string; by: number; detail: string }>;
+}
+
+export interface BudgetSummary {
+  amount: string;
+  spent: string;
+  remaining: string;
+  isEstimated: boolean;
+}
+
+export interface Transport {
+  mode: string;
+  minutes: number;
+}
+
+export interface TripNode {
+  id: number;
+  seq: number;
+  nodeType: NodeType;
+  poiId?: number | null;
+  name: string;
+  startTime?: string | null;
+  endTime?: string | null;
+  durationMinutes?: number | null;
+  costAmount: string;
+  transport?: Transport | null;
+  timeConfidence: TimeConfidence;
+  reasonText?: string | null;
+  sourceType: NodeSource;
+  isPendingInfo: boolean;
+}
+
+export interface TripDay {
+  id: number;
+  dayIndex: number;
+  date: string;
+  cityLabel: string;
+  citySegmentId: number;
+  dayCost: string;
+  nodes: TripNode[];
+}
+
+export interface TripMember {
+  userId: number;
+  role: MemberRole;
+  nickname: string;
+}
+
+export interface TripSummary {
+  id: number;
+  title: string;
+  status: string;
+  startDate: string;
+  dayCount: number;
+  budgetAmount: string;
+  spentAmount: string;
+  inputSource: InputSource;
+}
+
+export interface TripDetail extends TripSummary {
+  endDate: string;
+  /** 城市名串联，便于列表与详情头部展示 */
+  cities: string;
+  condition: Condition;
+  travelers: Travelers;
+  budget: BudgetSummary;
+  constraintReport: ConstraintReport;
+  days: TripDay[];
+  members: TripMember[];
+  myRole: MemberRole;
+  canEdit: boolean;
+}
+
+/** 生成任务状态（异步任务，见 04 §1.6） */
+export interface TaskState<T = unknown> {
+  taskId: number;
+  status: 'running' | 'succeeded' | 'failed' | 'cancelled';
+  progress?: number;
+  stage?: string;
+  result?: T;
+  error?: { code: number; message: string };
+}
+
+/** AI 改动提案（BR-17：未确认不写行程） */
+export interface ProposalChange {
+  op: 'add' | 'remove' | 'replace' | 'move' | 'time';
+  dayIndex: number;
+  nodeId?: number;
+  before?: Record<string, unknown>;
+  after?: Record<string, unknown>;
+}
+
+export interface Proposal {
+  id: number;
+  status: string;
+  changes: ProposalChange[];
+  impact: {
+    budgetDelta: string;
+    affectsOtherDays: boolean;
+    constraintBreach: boolean;
+  };
+}

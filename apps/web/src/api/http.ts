@@ -1,0 +1,318 @@
+import { createApiClient } from '@zhilv/api-client';
+import type {
+  AgreementInfo,
+  DeactivationInfo,
+  GenerateAccepted,
+  HomePayload,
+  LoginInput,
+  LoginResult,
+  PlanOptions,
+  Preferences,
+  PreferencesInput,
+  Profile,
+  RebindPhoneResult,
+  RequestCodeResult,
+  SessionInfo,
+  ChatConfirmResult,
+  DestinationItem,
+  ExportAccepted,
+  ExportRecord,
+  FavoriteItem,
+  PoiCard,
+  PoiDetail,
+  TagGroupsResponse,
+  TipCard,
+  InvitationInfo,
+  InvitationPreview,
+  JoinTripResult,
+  TripMemberInfo,
+  ChatSessionDetail,
+  ChatTurnResult,
+  ChatMessagePayload,
+  GuideConfirmResult,
+  GuideParseResult,
+  NodeCandidate,
+  TaskState,
+  TripChangeEntry,
+  TripDetail,
+  TripListEntry,
+  UpdateProfileInput,
+} from '@zhilv/contracts';
+
+const TOKEN_KEY = 'zhilv.token';
+
+export function getToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY);
+}
+
+export function setToken(token: string | null): void {
+  if (token) localStorage.setItem(TOKEN_KEY, token);
+  else localStorage.removeItem(TOKEN_KEY);
+}
+
+/**
+ * 全局唯一的 api 客户端。
+ * baseUrl 走 Vite 代理（/api -> http://127.0.0.1:3000）。
+ */
+export const http = createApiClient({
+  baseUrl: import.meta.env.VITE_API_BASE ?? '/api',
+  getToken,
+  onUnauthorized: () => {
+    setToken(null);
+  },
+});
+
+export interface HealthPayload {
+  status: string;
+  uptimeSeconds: number;
+  checks: {
+    database: { ok: boolean };
+    redis: { ok: boolean };
+  };
+  version: string;
+}
+
+export function fetchHealth(): Promise<HealthPayload> {
+  return http.get<HealthPayload>('/v1/health');
+}
+
+/* ---------- M01 账号与身份 ---------- */
+
+export function fetchAgreement(): Promise<AgreementInfo> {
+  return http.get<AgreementInfo>('/v1/agreements/current');
+}
+
+export function requestLoginCode(phone: string): Promise<RequestCodeResult> {
+  return http.post<RequestCodeResult>('/v1/auth/code', { phone });
+}
+
+export function loginByCode(payload: LoginInput): Promise<LoginResult> {
+  return http.post<LoginResult>('/v1/auth/login', payload);
+}
+
+export function fetchSession(): Promise<SessionInfo> {
+  return http.get<SessionInfo>('/v1/auth/session');
+}
+
+export function logoutSession(): Promise<{ ok: boolean }> {
+  return http.post<{ ok: boolean }>('/v1/auth/logout');
+}
+
+/* ---------- M02 个人中心 ---------- */
+
+export function fetchProfile(): Promise<Profile> {
+  return http.get<Profile>('/v1/me');
+}
+
+export function updateProfile(input: UpdateProfileInput): Promise<Profile> {
+  return http.patch<Profile>('/v1/me', input);
+}
+
+export function rebindPhone(phone: string, code: string): Promise<RebindPhoneResult> {
+  return http.post<RebindPhoneResult>('/v1/me/phone/rebind', { phone, code });
+}
+
+export function fetchPreferences(): Promise<Preferences> {
+  return http.get<Preferences>('/v1/me/preferences');
+}
+
+export function savePreferences(input: PreferencesInput): Promise<Preferences> {
+  return http.put<Preferences>('/v1/me/preferences', input);
+}
+
+export function requestDeactivation(): Promise<DeactivationInfo> {
+  return http.post<DeactivationInfo>('/v1/me/deactivate', {});
+}
+
+export function cancelDeactivation(): Promise<Profile> {
+  return http.post<Profile>('/v1/me/deactivate/cancel', {});
+}
+
+/* ---------- M03 首页聚合 ---------- */
+
+export function fetchHome(): Promise<HomePayload> {
+  return http.get<HomePayload>('/v1/home');
+}
+
+/* ---------- M04 条件输入 ---------- */
+
+export function fetchPlanOptions(): Promise<PlanOptions> {
+  return http.get<PlanOptions>('/v1/plan/options');
+}
+
+/* ---------- M07 生成 / M08 展示 ---------- */
+
+export function generateTrip(condition: unknown): Promise<GenerateAccepted> {
+  return http.post<GenerateAccepted>('/v1/trips/generate', { source: 'form', condition });
+}
+
+export function fetchTask(taskId: number): Promise<TaskState> {
+  return http.get<TaskState>(`/v1/tasks/${taskId}`);
+}
+
+export function fetchTrips(): Promise<TripListEntry[]> {
+  return http.get<TripListEntry[]>('/v1/trips');
+}
+
+export function fetchTrip(tripId: number): Promise<TripDetail> {
+  return http.get<TripDetail>(`/v1/trips/${tripId}`);
+}
+/* ---------- M08 编辑 ---------- */
+
+export function confirmTrip(tripId: number): Promise<TripDetail> {
+  return http.post<TripDetail>(`/v1/trips/${tripId}/confirm`, {});
+}
+
+export function updateTripTitle(tripId: number, title: string): Promise<TripDetail> {
+  return http.patch<TripDetail>(`/v1/trips/${tripId}`, { title });
+}
+
+export function deleteTrip(tripId: number): Promise<{ ok: boolean }> {
+  return http.del<{ ok: boolean }>(`/v1/trips/${tripId}`);
+}
+
+export function copyTrip(tripId: number): Promise<{ tripId: number }> {
+  return http.post<{ tripId: number }>(`/v1/trips/${tripId}/copy`, {});
+}
+
+export function fetchChanges(tripId: number): Promise<TripChangeEntry[]> {
+  return http.get<TripChangeEntry[]>(`/v1/trips/${tripId}/changes`);
+}
+
+export function updateNode(
+  tripId: number,
+  nodeId: number,
+  input: { startTime?: string; durationMinutes?: number; costAmount?: string; name?: string; allowOverBudget?: boolean },
+): Promise<{ node: unknown; validation: unknown }> {
+  return http.patch<{ node: unknown; validation: unknown }>(`/v1/trips/${tripId}/nodes/${nodeId}`, input);
+}
+
+export function removeNode(tripId: number, nodeId: number): Promise<{ budget: { over: boolean } }> {
+  return http.del<{ budget: { over: boolean } }>(`/v1/trips/${tripId}/nodes/${nodeId}`);
+}
+
+export function fetchCandidates(tripId: number, nodeId: number): Promise<NodeCandidate[]> {
+  return http.get<NodeCandidate[]>(`/v1/trips/${tripId}/nodes/${nodeId}/candidates`);
+}
+
+export function replaceNode(
+  tripId: number,
+  nodeId: number,
+  poiId: number,
+  allowOverBudget = false,
+): Promise<{ node: unknown; validation: unknown }> {
+  return http.post<{ node: unknown; validation: unknown }>(
+    `/v1/trips/${tripId}/nodes/${nodeId}/replace`,
+    { poiId, allowOverBudget },
+  );
+}
+/* ---------- M05 对话 / M06 导入 ---------- */
+
+export function createChatSession(): Promise<ChatSessionDetail & { canConfirm: boolean }> {
+  return http.post('/v1/chat/sessions', {});
+}
+
+export function sendChatMessage(sessionId: number, text: string): Promise<ChatTurnResult> {
+  return http.post<ChatTurnResult>(`/v1/chat/sessions/${sessionId}/messages`, { text });
+}
+
+export function confirmChat(sessionId: number): Promise<ChatConfirmResult> {
+  return http.post<ChatConfirmResult>(`/v1/chat/sessions/${sessionId}/confirm`, {});
+}
+
+export function parseGuide(text: string): Promise<GuideParseResult> {
+  return http.post<GuideParseResult>('/v1/guide-imports', { text, sourceType: 'text' });
+}
+
+export function confirmGuide(importId: number, poiIds: number[]): Promise<GuideConfirmResult> {
+  return http.post<GuideConfirmResult>(`/v1/guide-imports/${importId}/confirm`, { poiIds });
+}
+/* ---------- M10 协作 ---------- */
+
+export function fetchMembers(tripId: number): Promise<TripMemberInfo[]> {
+  return http.get<TripMemberInfo[]>(`/v1/trips/${tripId}/members`);
+}
+
+export function fetchInvitation(tripId: number): Promise<InvitationInfo | null> {
+  return http.get<InvitationInfo | null>(`/v1/trips/${tripId}/invitations`);
+}
+
+export function createInvitation(tripId: number): Promise<InvitationInfo> {
+  return http.post<InvitationInfo>(`/v1/trips/${tripId}/invitations`, {});
+}
+
+export function removeMember(tripId: number, userId: number): Promise<{ ok: boolean }> {
+  return http.del<{ ok: boolean }>(`/v1/trips/${tripId}/members/${userId}`);
+}
+
+export function transferOwner(tripId: number, toUserId: number): Promise<{ ok: boolean }> {
+  return http.post<{ ok: boolean }>(`/v1/trips/${tripId}/transfer`, { toUserId });
+}
+
+export function previewInvitation(code: string): Promise<InvitationPreview> {
+  return http.post<InvitationPreview>('/v1/invitations/preview', { code });
+}
+
+export function acceptInvitation(code: string): Promise<JoinTripResult> {
+  return http.post<JoinTripResult>('/v1/invitations/accept', { code });
+}
+/* ---------- M11 浏览与收藏 / M12 贴士 ---------- */
+
+export function fetchDestinations(): Promise<DestinationItem[]> {
+  return http.get<DestinationItem[]>('/v1/destinations');
+}
+
+export function fetchDestinationPois(destinationId: number, poiType?: string): Promise<PoiCard[]> {
+  const query = poiType ? `?type=${poiType}` : '';
+  return http.get<PoiCard[]>(`/v1/destinations/${destinationId}/pois${query}`);
+}
+
+export function fetchPoi(poiId: number): Promise<PoiDetail> {
+  return http.get<PoiDetail>(`/v1/pois/${poiId}`);
+}
+
+export function fetchTagGroups(): Promise<TagGroupsResponse> {
+  return http.get<TagGroupsResponse>('/v1/tags');
+}
+
+export function fetchFavorites(): Promise<FavoriteItem[]> {
+  return http.get<FavoriteItem[]>('/v1/favorites');
+}
+
+export function addFavorite(input: {
+  targetType: 'poi' | 'trip';
+  targetId: number;
+  note?: string;
+  category?: string;
+}): Promise<{ id: number }> {
+  return http.post<{ id: number }>('/v1/favorites', input);
+}
+
+export function removeFavorite(favoriteId: number): Promise<{ ok: boolean }> {
+  return http.del<{ ok: boolean }>(`/v1/favorites/${favoriteId}`);
+}
+
+export function fetchDestinationTips(destinationId: number): Promise<TipCard[]> {
+  return http.get<TipCard[]>(`/v1/destinations/${destinationId}/tips`);
+}
+
+export function fetchTripTips(tripId: number): Promise<TipCard[]> {
+  return http.get<TipCard[]>(`/v1/trips/${tripId}/tips`);
+}
+
+export function dismissTripTip(tripId: number, tipId: number): Promise<{ ok: boolean }> {
+  return http.post<{ ok: boolean }>(`/v1/trips/${tripId}/tips/${tipId}/dismiss`, {});
+}
+/* ---------- M13 导出 ---------- */
+
+export function requestExport(tripId: number): Promise<ExportAccepted> {
+  return http.post<ExportAccepted>(`/v1/trips/${tripId}/export`, {});
+}
+
+export function fetchExports(tripId: number): Promise<ExportRecord[]> {
+  return http.get<ExportRecord[]>(`/v1/trips/${tripId}/exports`);
+}
+
+export function exportDownloadUrl(exportId: number): string {
+  return `${http.baseUrl}/v1/exports/${exportId}/download`;
+}

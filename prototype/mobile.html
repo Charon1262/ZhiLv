@@ -1,0 +1,903 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>知旅 · 移动端原型</title>
+<link rel="stylesheet" href="assets/base.css" />
+<link rel="stylesheet" href="assets/mobile.css" />
+<style>
+  .icon{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+  .icon--sm{width:15px;height:15px}
+  .icon--xs{width:13px;height:13px}
+</style>
+</head>
+<body class="proto-mobile">
+
+<!-- ============ 图标 ============ -->
+<svg style="display:none" aria-hidden="true">
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>
+  <symbol id="i-chev-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-chev-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7-4.5-7-9.5A4 4 0 0 1 12 7a4 4 0 0 1 7 3.5C19 15.5 12 20 12 20z"/></symbol>
+  <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5 5-2z"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.6"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18M16 14.5h2"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><path d="M17 6.5a3 3 0 0 1 0 5.8M18.5 14.6c1.9.6 3 2.2 3 4.4"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M8 11l4 4 4-4"/><path d="M5 19h14"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 4v10M8.5 7.5L12 4l3.5 3.5"/><path d="M6 13v5.5A1.5 1.5 0 0 0 7.5 20h9a1.5 1.5 0 0 0 1.5-1.5V13"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4l9 15.5H3L12 4z"/><path d="M12 10v4.5M12 17h.01"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.5L12 4l8 6.5V20a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1v-9.5z"/></symbol>
+  <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.4"/><circle cx="18" cy="18" r="2.4"/><path d="M8.5 6H14a4 4 0 0 1 0 8h-4a4 4 0 0 0 0 8h6"/></symbol>
+  <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1z"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.4"/><path d="M4.5 20c0-3.6 3.4-6 7.5-6s7.5 2.4 7.5 6"/></symbol>
+  <symbol id="i-ticket" viewBox="0 0 24 24"><path d="M4 9V7a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2a3 3 0 0 0 0 6v2a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-2a3 3 0 0 0 0-6z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 5v6h-6"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-2.7-6.6L4 12z"/></symbol>
+  <symbol id="i-magic" viewBox="0 0 24 24"><path d="M5 19L16 8M14 4l1 3 3 1-3 1-1 3-1-3-3-1 3-1 1-3z"/><path d="M6 15l3 3"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2.2"/><path d="M9 8h6M9 12h6M9 16h4"/></symbol>
+</svg>
+
+<div class="device" id="device">
+  <div class="statusbar">
+    <span>9:41</span>
+    <span class="statusbar__icons">
+      <svg class="icon icon--xs" viewBox="0 0 24 24" style="stroke-width:2"><path d="M2 8h3v8H2zM7 5h3v11H7zM12 2h3v14h-3zM17 6h3v10h-3z"/></svg>
+      5G
+      <svg class="icon icon--xs" viewBox="0 0 24 24" style="stroke-width:2"><rect x="2" y="7" width="17" height="10" rx="2"/><path d="M21 10v4"/></svg>
+    </span>
+  </div>
+
+  <div class="screenwrap" id="screenwrap">
+
+    <!-- ================= 登录 ================= -->
+    <section class="screen is-active" data-screen="login">
+      <div class="app-scroll">
+        <div class="login-hero">
+          <div class="brandmark">
+            <div class="brandmark__logo">知</div>
+            <div>
+              <div class="brandmark__name">知旅</div>
+              <div class="small muted">行程规划 · 出行助手</div>
+            </div>
+          </div>
+          <h1 class="h1 mt-24">把条件，<br />变成能走的行程。</h1>
+          <p class="muted mt-12" style="font-size:13.5px;line-height:1.7">
+            输入目的地、时间与预算，拿到带时间轴的整套方案；<br />
+            同行人可以一起改，改完还能导出成 PDF。
+          </p>
+
+          <div class="feat">
+            <div class="feat__item">
+              <span class="feat__dot">1</span>
+              <div>
+                <div class="feat__t">时间轴方案，一次给全</div>
+                <div class="feat__d">每天几点去哪、怎么走、花多少，按天排好</div>
+              </div>
+            </div>
+            <div class="feat__item">
+              <span class="feat__dot">2</span>
+              <div>
+                <div class="feat__t">同行人凭邀请码一起改</div>
+                <div class="feat__d">成员可增删景点与时段，预算只有创建者能改</div>
+              </div>
+            </div>
+            <div class="feat__item">
+              <span class="feat__dot">3</span>
+              <div>
+                <div class="feat__t">导出可带走的 PDF</div>
+                <div class="feat__d">固定版式，含预估声明与生成时间</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="login-body" style="padding-bottom:30px">
+        <button class="btn btn--primary btn--block btn--lg" id="btnPhone">手机号登录</button>
+        <button class="btn btn--ghost btn--block btn--lg mt-12" id="btnWechat" style="color:var(--muted)">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M9.5 5c3.6 0 6.5 2.2 6.5 5s-2.9 5-6.5 5c-.6 0-1.2-.1-1.7-.2L5 16l.6-2.4C4.6 12.5 4 11.4 4 10c0-2.8 2.9-5 5.5-5z"/><path d="M14 10.5c3 0 5.5 1.8 5.5 4.2 0 1.2-.6 2.2-1.5 3l.5 2-2.4-1.1c-.5.1-1 .2-1.6.2-2.6 0-4.8-1.5-5.3-3.4"/></svg>
+          微信一键登录 · 后续版本
+        </button>
+
+        <label class="agree-row mt-16" id="agreeRow">
+          <span class="checkbox" id="agreeBox"></span>
+          <span>我已阅读并同意《用户协议》与《隐私政策》，同意将手机号用于账号识别</span>
+        </label>
+        <p class="form-footnote mt-16">首期仅支持手机号登录；微信登录将在后续版本提供</p>
+        <p class="form-footnote mt-8"><a href="#" style="text-decoration:underline" id="skipLogin">先随便看看</a></p>
+      </div>
+    </section>
+
+    <!-- ================= 绑定手机号 ================= -->
+    <section class="screen" data-screen="bind">
+      <header class="appbar">
+        <button class="appbar__icon" data-go="login"><svg class="icon"><use href="#i-back"/></svg></button>
+        <div class="appbar__title">补绑手机号</div>
+      </header>
+      <div class="app-scroll">
+        <div class="notice notice--info">
+          <svg class="icon icon--sm"><use href="#i-info"/></svg>
+          <span>手机号是账号唯一标识。微信登录将在后续版本提供，接入后会要求先绑定手机号。</span>
+        </div>
+
+        <div class="card card__pad mt-12">
+          <div class="field">
+            <div class="field__label">手机号</div>
+            <input class="input" id="bindPhone" type="tel" inputmode="numeric" placeholder="请输入 11 位手机号" maxlength="11" />
+          </div>
+          <div class="field mt-12">
+            <div class="field__label">验证码</div>
+            <div class="row">
+              <input class="input" id="bindCode" type="tel" inputmode="numeric" placeholder="6 位验证码" maxlength="6" />
+              <button class="btn btn--ghost" id="btnCode" style="flex:none">获取验证码</button>
+            </div>
+          </div>
+        </div>
+
+        <p class="form-footnote mt-12">演示环境：验证码填任意 6 位数字即可</p>
+      </div>
+      <div class="cta-bar">
+        <button class="btn btn--primary btn--block btn--lg" id="btnBind">完成绑定，进入首页</button>
+      </div>
+    </section>
+
+    <!-- ================= 首页 ================= -->
+    <section class="screen" data-screen="home" data-tab="home">
+      <header class="appbar appbar--plain">
+        <div class="brandmark" style="gap:8px">
+          <div class="brandmark__logo" style="width:30px;height:30px;border-radius:9px;font-size:14px;box-shadow:none">知</div>
+          <div class="appbar__title" style="font-size:15px">知旅</div>
+        </div>
+        <div class="appbar__right">
+          <button class="appbar__icon" data-go="tips"><svg class="icon"><use href="#i-info"/></svg></button>
+          <button class="appbar__icon" data-go="profile"><svg class="icon"><use href="#i-user"/></svg></button>
+        </div>
+      </header>
+
+      <div class="app-scroll">
+        <div class="hero">
+          <div class="hero__eyebrow">THESE DAYS · 想去哪</div>
+          <div class="hero__title">下一次出行，交给知旅排</div>
+          <div class="hero__form">
+            <div class="hero__row"><svg class="icon icon--sm"><use href="#i-pin"/></svg><span>上海 · 苏州</span><span style="margin-left:auto;opacity:.7" class="small">2 城</span></div>
+            <div class="hero__row"><svg class="icon icon--sm"><use href="#i-clock"/></svg><span>11月28日 - 11月30日</span><span style="margin-left:auto;opacity:.7" class="small">3 天</span></div>
+            <div class="hero__row"><svg class="icon icon--sm"><use href="#i-users"/></svg><span>2 成人 · 1 儿童</span><span style="margin-left:auto;opacity:.7" class="small">家庭</span></div>
+            <div class="hero__row"><svg class="icon icon--sm"><use href="#i-wallet"/></svg><span>预算 ¥3,600</span></div>
+          </div>
+          <button class="btn btn--block mt-12" style="background:#fff;color:#1f3a5f" data-go="form">开始规划</button>
+          <div class="hero-or">或换一种方式</div>
+          <div class="hero-actions">
+            <button class="hero-tile" data-go="chat">
+              <span class="hero-tile__ico"><svg class="icon icon--sm"><use href="#i-magic"/></svg></span>
+              <span class="hero-tile__body">
+                <b>直接说，帮你排</b>
+                <em>一句话解析成行程</em>
+              </span>
+            </button>
+            <button class="hero-tile" data-go="import">
+              <span class="hero-tile__ico"><svg class="icon icon--sm"><use href="#i-note"/></svg></span>
+              <span class="hero-tile__body">
+                <b>导入一篇攻略</b>
+                <em>转成可编辑行程</em>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div class="section-head">
+          <div class="section-head__title">我的行程</div>
+          <div class="section-head__more" data-go="history">全部 ›</div>
+        </div>
+        <div class="card trip-card" data-go="plan">
+          <div class="trip-thumb">🗺️</div>
+          <div class="grow">
+            <div class="strong">上海 · 苏州 3天2晚</div>
+            <div class="trip-meta"><span>进行中</span><span>·</span><span>已用 ¥3,370</span><span>·</span><span>剩余 ¥230</span></div>
+          </div>
+          <svg class="icon chev icon--sm"><use href="#i-chev-right"/></svg>
+        </div>
+
+        <div class="section-head">
+          <div class="section-head__title">热门目的地</div>
+          <div class="section-head__more">已开通 4 城</div>
+        </div>
+        <div class="city-grid">
+          <div class="city-card city-1" data-city="上海"><div><div class="city-card__name">上海</div><div class="city-card__sub">128 个景点</div></div></div>
+          <div class="city-card city-2" data-city="苏州"><div><div class="city-card__name">苏州</div><div class="city-card__sub">96 个景点</div></div></div>
+          <div class="city-card city-3" data-city="杭州"><div><div class="city-card__name">杭州</div><div class="city-card__sub">104 个景点</div></div></div>
+          <div class="city-card city-4" data-city="南京"><div><div class="city-card__name">南京</div><div class="city-card__sub">88 个景点</div></div></div>
+        </div>
+
+        <div class="quick-row mt-16">
+          <button class="quick" data-go="tips"><svg class="icon"><use href="#i-info"/></svg>出行贴士</button>
+          <button class="quick" data-go="favorites"><svg class="icon"><use href="#i-heart"/></svg>我的收藏</button>
+          <button class="quick" data-go="history"><svg class="icon"><use href="#i-route"/></svg>历史行程</button>
+        </div>
+      </div>
+
+      <nav class="tabbar">
+        <a class="tab is-on" data-tab="home" data-go="home"><svg class="icon"><use href="#i-home"/></svg>首页</a>
+        <a class="tab" data-tab="history" data-go="history"><svg class="icon"><use href="#i-route"/></svg>行程</a>
+        <a class="tab" data-tab="favorites" data-go="favorites"><svg class="icon"><use href="#i-heart"/></svg>收藏</a>
+        <a class="tab" data-tab="profile" data-go="profile"><svg class="icon"><use href="#i-user"/></svg>我的</a>
+      </nav>
+    </section>
+
+    <!-- ================= 规划表单 ================= -->
+    <section class="screen" data-screen="form">
+      <header class="appbar">
+        <button class="appbar__icon" data-go="home"><svg class="icon"><use href="#i-back"/></svg></button>
+        <div>
+          <div class="appbar__title">智能规划</div>
+          <div class="appbar__sub">条件越具体，方案越可用</div>
+        </div>
+      </header>
+
+      <div class="app-scroll app-scroll--sheet-space">
+        <button class="form-alt mt-4" data-go="chat">
+          <svg class="icon icon--sm"><use href="#i-magic"/></svg>
+          不想逐项填？直接说一句，我来解析
+          <span>›</span>
+        </button>
+
+        <div class="card form-block">
+          <div class="form-block__head">
+            <div class="form-block__title">目的地<span class="field__hint" style="font-weight:400"> · 可多城</span></div>
+            <div class="form-block__tag" id="cityCount">已选 2 城</div>
+          </div>
+          <div class="chip-row" id="cityChips">
+            <button class="chip is-on" data-city-chip="上海">上海</button>
+            <button class="chip is-on" data-city-chip="苏州">苏州</button>
+            <button class="chip" data-city-chip="杭州">杭州</button>
+            <button class="chip" data-city-chip="南京">南京</button>
+          </div>
+          <div class="hint-row">
+            <svg class="icon icon--xs" style="margin-top:2px"><use href="#i-info"/></svg>
+            <span>多城行程会按天分配城市段，城际之间给出交通方式与耗时建议。</span>
+          </div>
+        </div>
+
+        <div class="card form-block">
+          <div class="form-block__head">
+            <div class="form-block__title">日期与天数</div>
+            <div class="form-block__tag">共 <b id="dayCount">3</b> 天</div>
+          </div>
+          <div class="row gap-8">
+            <input class="input input--sm" type="date" value="2026-11-28" id="dateStart" />
+            <span class="muted">—</span>
+            <input class="input input--sm" type="date" value="2026-11-30" id="dateEnd" />
+          </div>
+        </div>
+
+        <div class="card form-block">
+          <div class="form-block__head">
+            <div class="form-block__title">同行人</div>
+            <div class="form-block__tag">影响步行强度与推荐</div>
+          </div>
+          <div class="traveler-grid">
+            <div class="traveler-row">
+              <div><div class="traveler-row__label">成人</div><div class="traveler-row__hint">12 岁以上</div></div>
+              <div class="stepper"><button data-step="adults:-1">−</button><span id="adultsVal">2</span><button data-step="adults:1">+</button></div>
+            </div>
+            <div class="traveler-row">
+              <div><div class="traveler-row__label">儿童</div><div class="traveler-row__hint">3–12 岁，含亲子适配</div></div>
+              <div class="stepper"><button data-step="children:-1">−</button><span id="childrenVal">1</span><button data-step="children:1">+</button></div>
+            </div>
+            <div class="traveler-row">
+              <div><div class="traveler-row__label">老人</div><div class="traveler-row__hint">65 岁以上，降低步行强度</div></div>
+              <div class="stepper"><button data-step="elders:-1">−</button><span id="eldersVal">0</span><button data-step="elders:1">+</button></div>
+            </div>
+          </div>
+          <div class="mt-12">
+            <div class="field__label mb-8">关系</div>
+            <div class="seg" id="relationSeg">
+              <button class="seg__item is-on" data-rel="家庭">家庭</button>
+              <button class="seg__item" data-rel="朋友">朋友</button>
+              <button class="seg__item" data-rel="情侣">情侣</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card form-block">
+          <div class="form-block__head">
+            <div class="form-block__title">预算</div>
+            <div class="form-block__tag">硬约束</div>
+          </div>
+          <div class="budget-input">
+            <span>¥</span>
+            <input id="budgetInput" type="number" value="3600" min="0" step="100" />
+            <span class="small faint">总预算</span>
+          </div>
+          <div class="hint-row">
+            <svg class="icon icon--xs" style="margin-top:2px"><use href="#i-info"/></svg>
+            <span>预算超出时系统按「住宿 → 景点 → 餐标」自动降档，并说明取舍；无法满足时给出最接近方案与缺口。</span>
+          </div>
+        </div>
+
+        <div class="card form-block">
+          <div class="form-block__head">
+            <div class="form-block__title">偏好</div>
+            <div class="form-block__tag">非必填</div>
+          </div>
+          <div class="field__label mb-8">人群</div>
+          <div class="chip-row chip-row--tight mb-12" data-pref="人群">
+            <button class="chip is-on" data-pref-chip="亲子">亲子</button>
+            <button class="chip" data-pref-chip="情侣">情侣</button>
+            <button class="chip" data-pref-chip="带老人">带老人</button>
+          </div>
+          <div class="field__label mb-8">兴趣</div>
+          <div class="chip-row chip-row--tight mb-12" data-pref="兴趣">
+            <button class="chip is-on" data-pref-chip="美食">美食</button>
+            <button class="chip is-on" data-pref-chip="人文">人文</button>
+            <button class="chip" data-pref-chip="自然">自然</button>
+            <button class="chip" data-pref-chip="夜景">夜景</button>
+          </div>
+          <div class="field__label mb-8">节奏</div>
+          <div class="chip-row chip-row--tight" data-pref="节奏">
+            <button class="chip is-on" data-pref-chip="慢节奏">慢节奏</button>
+            <button class="chip" data-pref-chip="紧凑">紧凑</button>
+          </div>
+        </div>
+
+        <p class="form-footnote">偏好多选不强制；时间均为系统推算，行程中会分层标注「可核实 / 预估」。</p>
+      </div>
+
+      <div class="cta-bar">
+        <button class="btn btn--primary btn--block btn--lg" id="btnGenerate">开始生成方案</button>
+      </div>
+    </section>
+
+    <!-- ================= 生成中 ================= -->
+    <section class="screen" data-screen="generating">
+      <header class="appbar">
+        <button class="appbar__icon" data-go="form"><svg class="icon"><use href="#i-back"/></svg></button>
+        <div class="appbar__title">正在生成</div>
+      </header>
+      <div class="gen-wrap">
+        <div class="gen-ring" id="genRing" style="--p:0%"><span class="gen-ring__pct" id="genPct">0%</span></div>
+        <div class="h1" style="text-align:center;font-size:18px">正在为你排行程</div>
+        <p class="muted small mt-4" style="text-align:center" id="genSub">上海 · 苏州 · 3 天 · 2 成人 1 儿童</p>
+        <div class="gen-steps mt-24" id="genSteps">
+          <div class="gen-step"><span class="gen-step__dot">✓</span>分配城市段与天数</div>
+          <div class="gen-step"><span class="gen-step__dot">✓</span>按偏好挑选景点与餐厅</div>
+          <div class="gen-step"><span class="gen-step__dot"></span>编排时段与交通耗时</div>
+          <div class="gen-step"><span class="gen-step__dot"></span>预算核算与降档</div>
+          <div class="gen-step"><span class="gen-step__dot"></span>校验约束并生成说明</div>
+        </div>
+      </div>
+      <div class="cta-bar">
+        <button class="btn btn--ghost btn--block" data-go="form" id="btnCancelGen">取消生成</button>
+      </div>
+    </section>
+
+    <!-- ================= 对话式规划 ================= -->
+    <section class="screen" data-screen="chat">
+      <header class="appbar">
+        <button class="appbar__icon" data-go="home"><svg class="icon"><use href="#i-back"/></svg></button>
+        <div>
+          <div class="appbar__title">直接说，帮你排</div>
+          <div class="appbar__sub">说一句话，我来解析条件</div>
+        </div>
+        <div class="appbar__right">
+          <button class="appbar__icon" data-go="form"><svg class="icon"><use href="#i-edit"/></svg></button>
+        </div>
+      </header>
+      <div class="app-scroll chat-scroll" id="chatScroll">
+        <div class="chat-day">今天 22:20</div>
+        <div id="chatList"></div>
+      </div>
+      <div class="chat-bar">
+        <input id="chatInput" placeholder="比如：下周末带娃去上海苏州玩三天，预算三千五" />
+        <button id="chatSend" aria-label="发送"><svg class="icon icon--sm"><use href="#i-send"/></svg></button>
+      </div>
+    </section>
+
+    <!-- ================= 攻略导入 ================= -->
+    <section class="screen" data-screen="import">
+      <header class="appbar">
+        <button class="appbar__icon" data-go="home"><svg class="icon"><use href="#i-back"/></svg></button>
+        <div>
+          <div class="appbar__title">导入攻略</div>
+          <div class="appbar__sub">把攻略转成可编辑行程</div>
+        </div>
+      </header>
+
+      <div class="app-scroll">
+        <div class="seg mb-12" id="importMode">
+          <button class="seg__item is-on" data-mode="text">粘贴文本</button>
+          <button class="seg__item" data-mode="link">粘贴链接</button>
+        </div>
+
+        <div id="importTextMode">
+          <textarea class="textarea" id="guideText">上海苏州3天2晚亲子游｜D1 下午到上海，先去武康路走走，傍晚去外滩看夜景。D2 早上高铁到苏州，上午逛平江路，中午松鹤楼吃饭，下午苏州博物馆（记得提前预约）。D3 拙政园一定要一早去，人少；时间够的话可以加一个西园寺。带娃节奏别太赶。</textarea>
+          <div class="hint-row">
+            <svg class="icon icon--xs" style="margin-top:2px"><use href="#i-info"/></svg>
+            <span>支持任意纯文本。我们不抓取链接页面，也不保存原文。</span>
+          </div>
+          <button class="btn btn--primary btn--block mt-12" id="btnParse">解析攻略</button>
+
+          <div class="card card__pad mt-16">
+            <div class="field__label mb-8">怎么用</div>
+            <div class="small muted" style="line-height:1.85">
+              1　在任意 App 里复制攻略正文，不需要链接<br />
+              2　粘贴到上面，点「解析攻略」<br />
+              3　勾选你真正想去的点位，再生成行程
+            </div>
+          </div>
+        </div>
+
+        <div id="importLinkMode" hidden>
+          <div class="link-mode">
+            链接导入将在后续版本提供。<br />
+            目前仅支持公开可访问的内容，且不做自动抓取。<br /><br />
+            建议你复制笔记正文，用「粘贴文本」导入。
+          </div>
+        </div>
+
+        <div id="importResult" hidden>
+          <div class="row-between mb-8">
+            <div class="strong">解析结果</div>
+            <span class="badge badge--warn">请确认后再生成</span>
+          </div>
+
+          <div class="import-summary">
+            <div class="import-stat"><b>2 城</b><span>上海 · 苏州</span></div>
+            <div class="import-stat"><b>3</b><span>天</span></div>
+            <div class="import-stat"><b id="poiCount">7</b><span>识别点位</span></div>
+          </div>
+
+          <div class="card" id="poiList"></div>
+
+          <div class="notice notice--info mt-12">
+            <svg class="icon icon--sm"><use href="#i-info"/></svg>
+            <span>只有勾选的点位会进入行程；未识别的信息会标为「待补全」，不影响生成。</span>
+          </div>
+
+          <button class="btn btn--primary btn--block mt-12" id="btnImportGen">用这些点位生成行程</button>
+          <button class="btn btn--ghost btn--block btn--sm mt-8" id="btnImportBack">重新粘贴</button>
+        </div>
+
+        <p class="form-footnote mt-16">内容由你提供，仅用于你自己的行程；不会保存原文、上传原图或对外分发。</p>
+      </div>
+    </section>
+
+    <!-- ================= 方案页 ================= -->
+    <section class="screen" data-screen="plan" data-edit="off">
+      <header class="appbar">
+        <button class="appbar__icon" data-go="home"><svg class="icon"><use href="#i-back"/></svg></button>
+        <div>
+          <div class="appbar__title" id="planTitle">上海 · 苏州</div>
+          <div class="appbar__sub" id="planSub">11月28日 - 11月30日 · 3 天</div>
+        </div>
+        <div class="appbar__right">
+          <button class="appbar__icon" data-sheet="invite"><svg class="icon"><use href="#i-users"/></svg></button>
+          <button class="appbar__icon" data-go="export"><svg class="icon"><use href="#i-download"/></svg></button>
+        </div>
+      </header>
+
+      <div class="app-scroll app-scroll--sheet-space">
+        <div class="edit-banner">
+          <svg class="icon icon--sm"><use href="#i-edit"/></svg>
+          <span>编辑模式：可调整当天顺序与节点，其他天的时间轴与住宿档次保持不变。</span>
+        </div>
+
+        <div class="plan-head">
+          <div class="plan-title" id="planName">上海 · 苏州 3天2晚</div>
+          <div class="plan-sub" id="planTags"></div>
+        </div>
+
+        <div class="card budget-card" id="budgetCard"></div>
+
+        <div class="notice">
+          <svg class="icon icon--sm"><use href="#i-warn"/></svg>
+          <span>本页时间均为系统推算：开放时间来自第三方（可核实），停留时长与交通耗时为预估，请以现场为准。</span>
+        </div>
+
+        <div class="card report" id="report">
+          <div class="report__head" id="reportHead">
+            <svg class="icon icon--sm" style="color:var(--ok)"><use href="#i-check"/></svg>
+            <div class="grow">
+              <div class="strong small" id="reportTitle">约束满足报告</div>
+              <div class="tiny muted" id="reportSummary">5 项约束，4 项满足</div>
+            </div>
+            <svg class="icon icon--sm report__chev"><use href="#i-chev-down"/></svg>
+          </div>
+          <div class="report__body" id="reportBody"></div>
+        </div>
+
+        <div id="planDays"></div>
+
+        <div class="card card__pad mt-16" style="background:#fffdf9;border-color:#f0e2cf">
+          <div class="row-between">
+            <div class="row gap-6"><svg class="icon icon--sm" style="color:#bb6b34"><use href="#i-info"/></svg><span class="strong small">已触发 1 条场景贴士</span></div>
+            <span class="badge badge--accent">D2 · 晚间</span>
+          </div>
+          <div class="small mt-8" style="color:#6a5540;line-height:1.6">山塘街晚间人多，带儿童建议 20:30 前离开，并预留打车时间。</div>
+          <div class="row gap-8 mt-8">
+            <button class="btn btn--xs btn--ghost" data-go="tips">查看全部贴士</button>
+            <button class="btn btn--xs btn--link" id="dismissTip">不再提示</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="cta-bar">
+        <button class="btn btn--ghost" id="btnEdit" style="flex:1">编辑行程</button>
+        <button class="btn btn--ghost" data-sheet="invite" style="flex:none;padding:0 13px">邀请</button>
+        <button class="btn btn--primary" data-sheet="agent" style="flex:1.25">
+          <svg class="icon icon--sm"><use href="#i-magic"/></svg>
+          AI 改一改
+        </button>
+      </div>
+    </section>
+
+    <!-- ================= 收藏 ================= -->
+    <section class="screen" data-screen="favorites" data-tab="favorites">
+      <header class="appbar">
+        <div class="appbar__title">我的收藏</div>
+        <div class="appbar__right"><span class="small muted" id="favCount">8 条</span></div>
+      </header>
+      <div class="app-scroll">
+        <div class="seg mb-12" id="favFilter">
+          <button class="seg__item is-on" data-fav-filter="all">全部</button>
+          <button class="seg__item" data-fav-filter="sight">景点</button>
+          <button class="seg__item" data-fav-filter="food">美食</button>
+          <button class="seg__item" data-fav-filter="stay">住宿</button>
+        </div>
+        <div class="card" id="favList"></div>
+      </div>
+      <nav class="tabbar">
+        <a class="tab" data-tab="home" data-go="home"><svg class="icon"><use href="#i-home"/></svg>首页</a>
+        <a class="tab" data-tab="history" data-go="history"><svg class="icon"><use href="#i-route"/></svg>行程</a>
+        <a class="tab is-on" data-tab="favorites" data-go="favorites"><svg class="icon"><use href="#i-heart"/></svg>收藏</a>
+        <a class="tab" data-tab="profile" data-go="profile"><svg class="icon"><use href="#i-user"/></svg>我的</a>
+      </nav>
+    </section>
+
+    <!-- ================= 贴士 ================= -->
+    <section class="screen" data-screen="tips">
+      <header class="appbar">
+        <button class="appbar__icon" data-go="home"><svg class="icon"><use href="#i-back"/></svg></button>
+        <div class="appbar__title">出行贴士</div>
+      </header>
+      <div class="app-scroll">
+        <div class="section-head" style="margin-top:6px"><div class="section-head__title">目的地贴士</div></div>
+        <div class="card card__pad mb-12">
+          <div class="row-between"><div class="strong">上海 · 苏州</div><span class="badge badge--info">3 条</span></div>
+          <div class="small muted mt-8" style="line-height:1.65">11 月末昼夜温差约 8℃，外滩与山塘街晚间风大；苏州博物馆需提前 1–3 天预约。</div>
+          <div class="row gap-6 mt-8"><span class="tag">人群：亲子</span><span class="tag">类型：博物馆</span></div>
+        </div>
+        <div class="card card__pad mb-12" style="opacity:.72">
+          <div class="row-between"><div class="strong">杭州</div><span class="badge badge--neutral">未在本次行程</span></div>
+          <div class="small muted mt-8" style="line-height:1.65">西湖景区周末限行，建议地铁 + 步行；灵隐寺需另购香花券。</div>
+        </div>
+
+        <div class="section-head"><div class="section-head__title">场景贴士</div><div class="section-head__more">按行程自动触发</div></div>
+        <div class="card">
+          <div class="list-item">
+            <div class="grow">
+              <div class="list-item__title">山塘街晚间人流</div>
+              <div class="list-item__sub">触发于 D2 20:00 · 地点类型：街区</div>
+              <div class="row gap-6 mt-8"><span class="tag">人群：亲子</span><span class="tag">时段：晚间</span></div>
+            </div>
+            <button class="btn btn--xs btn--ghost">关闭</button>
+          </div>
+          <div class="list-item">
+            <div class="grow">
+              <div class="list-item__title">园林建议早上入园</div>
+              <div class="list-item__sub">触发于 D3 09:00 · 地点类型：园林</div>
+              <div class="row gap-6 mt-8"><span class="tag">时段：上午</span></div>
+            </div>
+            <button class="btn btn--xs btn--ghost">关闭</button>
+          </div>
+          <div class="list-item">
+            <div class="grow">
+              <div class="list-item__title">儿童步行强度提醒</div>
+              <div class="list-item__sub">触发于 D1 14:00 · 人群：亲子</div>
+              <div class="row gap-6 mt-8"><span class="tag">人群：亲子</span><span class="tag">类型：街区</span></div>
+            </div>
+            <button class="btn btn--xs btn--ghost">关闭</button>
+          </div>
+        </div>
+        <p class="form-footnote mt-16">贴士在行程展示时动态匹配，不会写入行程节点。</p>
+      </div>
+    </section>
+
+    <!-- ================= 历史行程 ================= -->
+    <section class="screen" data-screen="history" data-tab="history">
+      <header class="appbar">
+        <div class="appbar__title">我的行程</div>
+        <div class="appbar__right"><button class="appbar__icon" data-go="form"><svg class="icon"><use href="#i-plus"/></svg></button></div>
+      </header>
+      <div class="app-scroll">
+        <div class="seg mb-12">
+          <button class="seg__item is-on">进行中</button>
+          <button class="seg__item">已结束</button>
+        </div>
+        <div class="card mb-12 trip-card" data-go="plan">
+          <div class="trip-thumb">🗺️</div>
+          <div class="grow">
+            <div class="strong">上海 · 苏州 3天2晚</div>
+            <div class="trip-meta"><span>11月28日 - 30日</span><span>·</span><span>2 成人 1 儿童</span></div>
+            <div class="row gap-6 mt-8"><span class="badge badge--ok">进行中</span><span class="badge badge--neutral">协作 2/6</span></div>
+          </div>
+        </div>
+        <div class="card trip-card" style="opacity:.8">
+          <div class="trip-thumb" style="background:linear-gradient(140deg,#efe6da,#e0d2c0)">🏯</div>
+          <div class="grow">
+            <div class="strong">杭州 2天1晚</div>
+            <div class="trip-meta"><span>10月02日 - 03日</span><span>·</span><span>2 成人</span></div>
+            <div class="row gap-6 mt-8"><span class="badge badge--neutral">已结束</span></div>
+          </div>
+          <button class="btn btn--xs btn--ghost" data-go="form">复用规划</button>
+        </div>
+      </div>
+      <nav class="tabbar">
+        <a class="tab" data-tab="home" data-go="home"><svg class="icon"><use href="#i-home"/></svg>首页</a>
+        <a class="tab is-on" data-tab="history" data-go="history"><svg class="icon"><use href="#i-route"/></svg>行程</a>
+        <a class="tab" data-tab="favorites" data-go="favorites"><svg class="icon"><use href="#i-heart"/></svg>收藏</a>
+        <a class="tab" data-tab="profile" data-go="profile"><svg class="icon"><use href="#i-user"/></svg>我的</a>
+      </nav>
+    </section>
+
+    <!-- ================= 导出 ================= -->
+    <section class="screen" data-screen="export">
+      <header class="appbar">
+        <button class="appbar__icon" data-go="plan"><svg class="icon"><use href="#i-back"/></svg></button>
+        <div class="appbar__title">导出 PDF</div>
+      </header>
+      <div class="app-scroll app-scroll--sheet-space">
+        <div class="pdf-preview" id="pdfPreview"></div>
+        <p class="form-footnote">PDF 为固定版式，包含预估声明与生成时间；不会因为数据缺失而错乱。</p>
+      </div>
+      <div class="cta-bar">
+        <button class="btn btn--primary btn--block btn--lg" id="btnExport">导出并保存到本地</button>
+      </div>
+    </section>
+
+    <!-- ================= 我的 ================= -->
+    <section class="screen" data-screen="profile" data-tab="profile">
+      <header class="appbar appbar--plain"><div class="appbar__title">我的</div></header>
+      <div class="app-scroll">
+        <div class="card card__pad row" style="gap:14px">
+          <div class="avatar" style="width:52px;height:52px;font-size:17px">林</div>
+          <div class="grow">
+            <div class="strong" style="font-size:16px">林一</div>
+            <div class="small muted">138****6621 · 手机号已登录</div>
+          </div>
+          <span class="badge badge--info">普通游客</span>
+        </div>
+
+        <div class="card mt-12">
+          <div class="list-item">
+            <div class="grow"><div class="list-item__title">个人信息</div><div class="list-item__sub">昵称、头像、手机号换绑</div></div>
+            <svg class="icon icon--sm chev"><use href="#i-chev-right"/></svg>
+          </div>
+          <div class="list-item">
+            <div class="grow"><div class="list-item__title">偏好预设</div><div class="list-item__sub">亲子 · 美食 · 人文 · 慢节奏</div></div>
+            <svg class="icon icon--sm chev"><use href="#i-chev-right"/></svg>
+          </div>
+          <div class="list-item">
+            <div class="grow"><div class="list-item__title">隐私政策与协议</div><div class="list-item__sub">v1.2 · 同意于 11月20日</div></div>
+            <svg class="icon icon--sm chev"><use href="#i-chev-right"/></svg>
+          </div>
+        </div>
+
+        <div class="card mt-12">
+          <div class="list-item" data-sheet="deactivate">
+            <div class="grow"><div class="list-item__title" style="color:var(--bad)">注销账号</div><div class="list-item__sub">15 天冷静期，可随时撤销</div></div>
+            <svg class="icon icon--sm chev"><use href="#i-chev-right"/></svg>
+          </div>
+          <div class="list-item" data-go="login">
+            <div class="grow"><div class="list-item__title">退出登录</div></div>
+            <svg class="icon icon--sm chev"><use href="#i-chev-right"/></svg>
+          </div>
+        </div>
+        <p class="form-footnote mt-16">知旅原型 · 交互演示 · 数据均为演示数据</p>
+      </div>
+      <nav class="tabbar">
+        <a class="tab" data-tab="home" data-go="home"><svg class="icon"><use href="#i-home"/></svg>首页</a>
+        <a class="tab" data-tab="history" data-go="history"><svg class="icon"><use href="#i-route"/></svg>行程</a>
+        <a class="tab" data-tab="favorites" data-go="favorites"><svg class="icon"><use href="#i-heart"/></svg>收藏</a>
+        <a class="tab is-on" data-tab="profile" data-go="profile"><svg class="icon"><use href="#i-user"/></svg>我的</a>
+      </nav>
+    </section>
+
+  </div><!-- /screenwrap -->
+
+  <!-- ============ 弹层 ============ -->
+  <div class="backdrop" id="backdrop"></div>
+
+  <!-- 节点详情 -->
+  <div class="sheet" id="sheet-node" data-sheet-panel>
+    <div class="sheet__grab"></div>
+    <div class="sheet__head">
+      <div class="row-between">
+        <div>
+          <div class="h3" id="nodeName">上海博物馆</div>
+          <div class="tiny muted mt-4" id="nodeMeta">景点 · 预计 2.5 小时</div>
+        </div>
+        <button class="appbar__icon" data-close-sheet><svg class="icon"><use href="#i-x"/></svg></button>
+      </div>
+    </div>
+    <div class="sheet__body">
+      <div style="height:120px;border-radius:12px;background:linear-gradient(140deg,#dde7f2,#c6d6e8);display:grid;place-items:center;color:#7a8fa6;font-size:12px" id="nodeImage">图片占位</div>
+      <div class="mt-12" id="nodeKv"></div>
+      <div class="notice notice--info mt-12">
+        <svg class="icon icon--sm"><use href="#i-info"/></svg>
+        <span>停留时长为系统预估，开放时间来自第三方数据（已核实）。</span>
+      </div>
+    </div>
+    <div class="sheet__foot">
+      <div class="row gap-8">
+        <button class="btn btn--ghost" style="flex:1" data-close-sheet>关闭</button>
+        <button class="btn btn--primary" style="flex:1" id="btnOpenLink">去外部平台</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 换一个 -->
+  <div class="sheet" id="sheet-replace" data-sheet-panel>
+    <div class="sheet__grab"></div>
+    <div class="sheet__head">
+      <div class="row-between">
+        <div>
+          <div class="h3" id="replaceTitle">换一个 · 第 2 天</div>
+          <div class="tiny muted mt-4">仅替换当天，其他天的时间轴与住宿档次保持不变</div>
+        </div>
+        <button class="appbar__icon" data-close-sheet><svg class="icon"><use href="#i-x"/></svg></button>
+      </div>
+    </div>
+    <div class="sheet__body" id="replaceList"></div>
+  </div>
+
+  <!-- 邀请 -->
+  <div class="sheet" id="sheet-invite" data-sheet-panel>
+    <div class="sheet__grab"></div>
+    <div class="sheet__head">
+      <div class="row-between">
+        <div class="h3">邀请同行人</div>
+        <button class="appbar__icon" data-close-sheet><svg class="icon"><use href="#i-x"/></svg></button>
+      </div>
+    </div>
+    <div class="sheet__body">
+      <div class="invite-code">
+        <div>
+          <div class="tiny muted">邀请码</div>
+          <div class="invite-code__value" id="inviteCode">ZL-7F3K</div>
+        </div>
+        <button class="btn btn--sm btn--soft" id="btnCopyCode">复制</button>
+      </div>
+      <div class="row gap-12 mt-8 tiny muted">
+        <span>7 天内有效</span><span>·</span><span>已加入 <b id="memberCount">2</b>/6 人</span><span>·</span><span>可随时重置</span>
+      </div>
+
+      <div class="mt-16">
+        <div class="field__label mb-8">成员</div>
+        <div id="memberList"></div>
+      </div>
+
+      <div class="notice notice--info mt-12">
+        <svg class="icon icon--sm"><use href="#i-info"/></svg>
+        <span>同行人需先登录，再输入邀请码加入。成员可增删节点、调整时段；预算与出行条件只有创建者可改。</span>
+      </div>
+
+      <button class="btn btn--danger btn--block btn--sm mt-12" id="btnResetCode">重置邀请码（原码立即失效）</button>
+    </div>
+    <div class="sheet__foot">
+      <button class="btn btn--primary btn--block" data-close-sheet>完成</button>
+    </div>
+  </div>
+
+  <!-- 收藏加入行程 -->
+  <div class="sheet" id="sheet-addfav" data-sheet-panel>
+    <div class="sheet__grab"></div>
+    <div class="sheet__head">
+      <div class="row-between">
+        <div class="h3">加入行程</div>
+        <button class="appbar__icon" data-close-sheet><svg class="icon"><use href="#i-x"/></svg></button>
+      </div>
+    </div>
+    <div class="sheet__body">
+      <div class="field__label mb-8">选择行程</div>
+      <select class="select" id="favTrip"><option>上海 · 苏州 3天2晚（进行中）</option></select>
+      <div class="field__label mt-12 mb-8">插入到</div>
+      <div class="seg" id="favDaySeg">
+        <button class="seg__item is-on" data-day="1">D1</button>
+        <button class="seg__item" data-day="2">D2</button>
+        <button class="seg__item" data-day="3">D3</button>
+      </div>
+      <p class="form-footnote mt-12">插入后仍可在行程里调整顺序与时段。</p>
+    </div>
+    <div class="sheet__foot">
+      <button class="btn btn--primary btn--block" id="btnAddFav">加入行程</button>
+    </div>
+  </div>
+
+  <!-- AI 调整助手 -->
+  <div class="sheet sheet--agent" id="sheet-agent" data-sheet-panel>
+    <div class="sheet__grab"></div>
+    <div class="sheet__head">
+      <div class="row-between">
+        <div class="row gap-8">
+          <span class="ai-avatar">✦</span>
+          <div>
+            <div class="h3">AI 调整助手</div>
+            <div class="tiny muted mt-4" id="agentContext">当前行程：上海 · 苏州 3天2晚</div>
+          </div>
+        </div>
+        <button class="appbar__icon" data-close-sheet><svg class="icon"><use href="#i-x"/></svg></button>
+      </div>
+    </div>
+    <div class="sheet__body agent-body" id="agentList"></div>
+    <div class="agent-bar">
+      <input id="agentInput" placeholder="比如：第二天太赶了，帮我松一松" />
+      <button id="agentSend" aria-label="发送"><svg class="icon icon--sm"><use href="#i-send"/></svg></button>
+    </div>
+  </div>
+
+  <!-- 超支确认 -->
+  <div class="modal" id="modal-budget">
+    <div class="modal__box">
+      <div class="h3">超出预算</div>
+      <p class="small muted mt-8" style="line-height:1.65" id="budgetModalText">替换后总花费将超出预算，系统不会静默超支，是否允许？</p>
+      <div class="card card__pad mt-12" style="background:#fdf7f6;border-color:#f3d9d6">
+        <div class="kv"><span class="kv__k">当前预算</span><span class="kv__v num" id="modalBudget">¥3,600</span></div>
+        <div class="kv"><span class="kv__k">替换后花费</span><span class="kv__v num" id="modalSpent">¥4,695</span></div>
+        <div class="kv"><span class="kv__k">超出</span><span class="kv__v num" style="color:var(--bad)" id="modalOver">¥1,495</span></div>
+      </div>
+      <div class="row gap-8 mt-16">
+        <button class="btn btn--ghost" style="flex:1" data-close-modal>取消</button>
+        <button class="btn btn--primary" style="flex:1" id="btnAllowOver">允许超支</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 注销确认 -->
+  <div class="modal" id="modal-deactivate">
+    <div class="modal__box">
+      <div class="h3">注销账号</div>
+      <p class="small muted mt-8" style="line-height:1.65">注销后账号将不可登录，15 天冷静期内可撤销。你参与过的协作行程会保留，并显示为「已注销用户」。</p>
+      <div class="row gap-8 mt-16">
+        <button class="btn btn--ghost" style="flex:1" data-close-modal>再想想</button>
+        <button class="btn btn--danger" style="flex:1" id="btnConfirmDeactivate">确认注销</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+</div>
+
+<!-- 原型导航 -->
+<aside class="proto-nav" id="protoNav">
+  <div class="proto-nav__title">页面</div>
+  <div class="proto-nav__group">登录与入口</div>
+  <div class="proto-nav__item" data-go="login"><span class="proto-nav__dot"></span>登录</div>
+  <div class="proto-nav__item" data-go="bind"><span class="proto-nav__dot"></span>补绑手机号</div>
+  <div class="proto-nav__item" data-go="home"><span class="proto-nav__dot"></span>首页</div>
+  <div class="proto-nav__group">规划</div>
+  <div class="proto-nav__item" data-go="form"><span class="proto-nav__dot"></span>规划表单</div>
+  <div class="proto-nav__item" data-go="chat"><span class="proto-nav__dot"></span>对话式规划</div>
+  <div class="proto-nav__item" data-go="import"><span class="proto-nav__dot"></span>攻略导入</div>
+  <div class="proto-nav__item" data-go="generating"><span class="proto-nav__dot"></span>生成中</div>
+  <div class="proto-nav__item" data-go="plan"><span class="proto-nav__dot"></span>方案页</div>
+  <div class="proto-nav__item" data-go="export"><span class="proto-nav__dot"></span>导出 PDF</div>
+  <div class="proto-nav__group">内容</div>
+  <div class="proto-nav__item" data-go="favorites"><span class="proto-nav__dot"></span>我的收藏</div>
+  <div class="proto-nav__item" data-go="tips"><span class="proto-nav__dot"></span>出行贴士</div>
+  <div class="proto-nav__item" data-go="history"><span class="proto-nav__dot"></span>我的行程</div>
+  <div class="proto-nav__item" data-go="profile"><span class="proto-nav__dot"></span>我的</div>
+  <div class="proto-nav__group">弹层</div>
+  <div class="proto-nav__item" data-sheet="invite"><span class="proto-nav__dot"></span>邀请同行人</div>
+  <div class="proto-nav__item" data-sheet="node"><span class="proto-nav__dot"></span>节点详情</div>
+  <div class="proto-nav__item" data-sheet="replace"><span class="proto-nav__dot"></span>换一个</div>
+</aside>
+
+<script src="assets/mobile.js"></script>
+</body>
+</html>

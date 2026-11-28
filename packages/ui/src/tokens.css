@@ -1,0 +1,62 @@
+/**
+ * 设计令牌：颜色 / 间距 / 圆角 / 字号。
+ * 数值与 prototype/assets/base.css 保持一致，避免原型与实现两套观感。
+ */
+
+:root {
+  /* 主色：旅行感的青绿 */
+  --zl-color-primary: #0f766e;
+  --zl-color-primary-light: #14b8a6;
+  --zl-color-primary-bg: #ecfdf5;
+
+  /* 辅助色 */
+  --zl-color-accent: #f59e0b;
+  --zl-color-danger: #dc2626;
+  --zl-color-warning: #d97706;
+  --zl-color-success: #16a34a;
+  --zl-color-info: #0ea5e9;
+
+  /* 文本 */
+  --zl-text-1: #0f172a;
+  --zl-text-2: #475569;
+  --zl-text-3: #94a3b8;
+  --zl-text-inverse: #ffffff;
+
+  /* 背景与描边 */
+  --zl-bg-page: #f8fafc;
+  --zl-bg-card: #ffffff;
+  --zl-border: #e2e8f0;
+  --zl-border-strong: #cbd5e1;
+
+  /* 间距（4 的倍数） */
+  --zl-space-1: 4px;
+  --zl-space-2: 8px;
+  --zl-space-3: 12px;
+  --zl-space-4: 16px;
+  --zl-space-5: 20px;
+  --zl-space-6: 24px;
+  --zl-space-8: 32px;
+
+  /* 圆角 */
+  --zl-radius-sm: 6px;
+  --zl-radius-md: 10px;
+  --zl-radius-lg: 16px;
+  --zl-radius-full: 999px;
+
+  /* 字号 */
+  --zl-font-xs: 12px;
+  --zl-font-sm: 13px;
+  --zl-font-md: 15px;
+  --zl-font-lg: 17px;
+  --zl-font-xl: 20px;
+  --zl-font-2xl: 26px;
+
+  /* 阴影 */
+  --zl-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --zl-shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
+  --zl-shadow-lg: 0 12px 32px rgba(15, 23, 42, 0.12);
+
+  /* 布局 */
+  --zl-content-max: 1240px;
+  --zl-tabbar-height: 56px;
+}

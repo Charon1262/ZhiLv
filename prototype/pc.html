@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>知旅 · PC 查看端原型</title>
+<link rel="stylesheet" href="assets/base.css" />
+<link rel="stylesheet" href="assets/pc.css" />
+</head>
+<body class="pc">
+
+<svg style="display:none" aria-hidden="true">
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M8 11l4 4 4-4"/><path d="M5 19h14"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.4"/><path d="M4.5 20c0-3.6 3.4-6 7.5-6s7.5 2.4 7.5 6"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.4"/><circle cx="18" cy="18" r="2.4"/><path d="M8.5 6H14a4 4 0 0 1 0 8h-4a4 4 0 0 0 0 8h6"/></symbol>
+</svg>
+
+<div class="pc-top">
+  <div class="pc-brand">
+    <div class="pc-brand__logo">知</div>
+    <b>知旅</b>
+  </div>
+  <nav class="pc-nav">
+    <a class="is-on">我的行程</a>
+    <a data-toast="PC 端不提供内容浏览，请在移动端查看">目的地</a>
+    <a data-toast="PC 端不提供收藏管理">收藏</a>
+  </nav>
+  <div class="pc-top__right">
+    <span class="badge badge--neutral">只读视图</span>
+    <div class="avatar-sm">林</div>
+  </div>
+</div>
+
+<div class="pc-body">
+  <!-- 侧栏：行程列表 -->
+  <aside class="pc-side">
+    <div class="side-label">进行中</div>
+    <div class="side-trip is-on" data-trip="active">
+      <div class="side-trip__name">上海 · 苏州 3天2晚</div>
+      <div class="side-trip__meta">11月28日 - 30日 · 2 成人 1 儿童</div>
+    </div>
+    <div class="side-label">已结束</div>
+    <div class="side-trip" data-trip="past">
+      <div class="side-trip__name">杭州 2天1晚</div>
+      <div class="side-trip__meta">10月02日 - 03日</div>
+    </div>
+
+    <div class="side-note">
+      PC 端只做「看得清、导得出」。<br />建行程、改时间轴、邀请同行人请在移动端完成。
+    </div>
+  </aside>
+
+  <!-- 主区 -->
+  <main class="pc-main" id="pcMain">
+    <div class="pc-head">
+      <div>
+        <div class="pc-title" id="pcTitle">上海 · 苏州 3天2晚</div>
+        <div class="pc-sub" id="pcSub"></div>
+      </div>
+      <div class="pc-head__actions">
+        <button class="btn btn--ghost btn--sm" data-toast="演示：分享链接需登录后访问">分享</button>
+        <button class="btn btn--primary btn--sm" id="btnExport">
+          <svg class="icon icon--sm"><use href="#i-download"/></svg>导出 PDF
+        </button>
+      </div>
+    </div>
+
+    <div class="readonly">
+      <svg class="icon icon--sm"><use href="#i-info"/></svg>
+      <span>当前为只读查看：不可编辑行程。要调整顺序、换景点或邀请同行人，请打开移动端。</span>
+    </div>
+
+    <div class="pc-grid2">
+      <section class="panel">
+        <div class="panel__head"><div class="panel__title">预算</div><span class="badge badge--neutral" id="budgetBadge">硬约束</span></div>
+        <div class="panel__body" id="budgetBody"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel__head">
+          <div class="panel__title">约束满足报告</div>
+          <span class="badge badge--ok" id="reportBadge" style="margin-left:auto">4 项满足</span>
+        </div>
+        <div class="panel__body" id="reportBody"></div>
+      </section>
+    </div>
+
+    <div class="pc-days" id="pcDays"></div>
+  </main>
+
+  <!-- 节点详情（只读） -->
+  <aside class="pc-drawer" id="pcDrawer">
+    <div class="pc-drawer__inner">
+      <div class="row-between" style="align-items:flex-start">
+        <div>
+          <div class="h2" id="nodeName">上海博物馆</div>
+          <div class="small muted mt-4" id="nodeMeta">景点 · 预计 2.5 小时</div>
+        </div>
+        <button class="btn btn--sm btn--ghost" id="closeDrawer"><svg class="icon icon--sm"><use href="#i-x"/></svg></button>
+      </div>
+
+      <div style="height:110px;border-radius:11px;margin-top:14px;background:linear-gradient(140deg,#dde7f2,#c6d6e8);display:grid;place-items:center;color:#7a8fa6;font-size:12px" id="nodeImage">图片占位</div>
+
+      <div class="mt-12" id="nodeKv"></div>
+
+      <div class="badge badge--info mt-12">时间均为系统推算</div>
+      <p class="small muted mt-8" style="line-height:1.65">开放时间来自第三方数据，停留时长与交通耗时为预估。PC 端不支持修改，如需调整请到移动端。</p>
+    </div>
+  </aside>
+</div>
+
+<div class="pc-toast" id="toast"></div>
+
+<script src="assets/pc.js"></script>
+</body>
+</html>
