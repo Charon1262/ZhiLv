@@ -23,6 +23,8 @@ RUN pnpm install --frozen-lockfile --filter @zhilv/server...
 
 COPY packages/contracts packages/contracts
 COPY apps/server apps/server
+# 迁移执行器要从仓库根读取 scripts/sql/migrations，必须一起带进镜像
+COPY scripts/sql scripts/sql
 
 # contracts 是 workspace 依赖，必须先构建
 RUN pnpm --filter @zhilv/contracts build \
