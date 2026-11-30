@@ -2,9 +2,10 @@
 # =====================================================================
 # 知旅 · 服务器一键部署（临时演示环境）
 #
-#   bash scripts/deploy-server.sh           首次部署 / 更新后重启
-#   bash scripts/deploy-server.sh --status  查看状态
-#   bash scripts/deploy-server.sh --stop    停止应用容器（保留数据）
+#   bash scripts/deploy-server.sh             首次部署 / 更新后重启（会在服务器上构建镜像）
+#   bash scripts/deploy-server.sh --no-build  使用已载入的镜像启动（不构建，适合小内存机器）
+#   bash scripts/deploy-server.sh --status    查看状态
+#   bash scripts/deploy-server.sh --stop      停止应用容器（保留数据）
 #
 # 设计原则：
 #   1. 所有密码随机生成，只写进服务器本地 .env，不入库也不打印到日志文件
@@ -21,6 +22,10 @@ APP_DIR="${APP_DIR:-/opt/zhilv}"
 WEB_PORT="${WEB_PORT:-80}"
 APP_ENV="${APP_ENV:-development}"
 DEMO_CODE="${DEMO_CODE:-123456}"
+NO_BUILD=0
+for arg in "$@"; do
+  [ "$arg" = "--no-build" ] && NO_BUILD=1
+done
 
 COMPOSE_ARGS=()
 RED='\033[31m'; GREEN='\033[32m'; CYAN='\033[36m'; YELLOW='\033[33m'; DIM='\033[2m'; NC='\033[0m'
@@ -143,8 +148,16 @@ fi
 setup_compose_args
 
 # ---------------- 3. 构建并启动 ----------------
-log "[3/6] 构建镜像并启动容器（首次约 3–8 分钟）"
-docker "${COMPOSE_ARGS[@]}" up -d --build
+if [ "$NO_BUILD" = "1" ]; then
+  log "[3/6] 使用已载入的镜像启动容器"
+  for img in zhilv-api:local zhilv-web:local; do
+    docker image inspect "$img" >/dev/null 2>&1 || die "缺少镜像 $img，请先在本机 docker save 后上传并 docker load"
+  done
+  docker "${COMPOSE_ARGS[@]}" up -d
+else
+  log "[3/6] 构建镜像并启动容器（首次约 3–8 分钟，内存不足请改用 --no-build）"
+  docker "${COMPOSE_ARGS[@]}" up -d --build
+fi
 
 log "[4/6] 等待 api 健康"
 deadline=$(( $(date +%s) + 180 ))
@@ -198,10 +211,12 @@ fi
 
 # ---------------- 汇总 ----------------
 IP=$(curl -fsS --max-time 5 https://api.ipify.org 2>/dev/null || echo "<服务器公网IP>")
+# 非 80 端口要把端口号带进地址，否则会给出打不开的链接
+if [ "$WEB_PORT" = "80" ]; then PORT_SUFFIX=""; else PORT_SUFFIX=":$WEB_PORT"; fi
 printf "\n${GREEN}================ 部署完成 ================${NC}\n"
-printf "C 端      : http://%s/\n" "$IP"
-printf "运营后台  : http://%s/admin/\n" "$IP"
-printf "接口健康  : http://%s/api/v1/health\n" "$IP"
+printf "C 端      : http://%s%s/\n" "$IP" "$PORT_SUFFIX"
+printf "运营后台  : http://%s%s/admin/\n" "$IP" "$PORT_SUFFIX"
+printf "接口健康  : http://%s%s/api/v1/health\n" "$IP" "$PORT_SUFFIX"
 printf "\nC 端登录：任意手机号 + 验证码 %s\n" "$DEMO_CODE"
 if [ -n "$ADMIN_PASSWORD" ]; then
   printf "后台账号：admin / %s\n" "$ADMIN_PASSWORD"
