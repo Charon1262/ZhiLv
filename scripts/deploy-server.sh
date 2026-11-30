@@ -16,7 +16,7 @@
 # =====================================================================
 set -euo pipefail
 
-REPO_URL="${REPO_URL:-https://github.com/chenshibo2301940094-ship-it/ZhiLv.git}"
+REPO_URL="${REPO_URL:-https://github.com/Charon1262/ZhiLv.git}"
 APP_DIR="${APP_DIR:-/opt/zhilv}"
 WEB_PORT="${WEB_PORT:-80}"
 APP_ENV="${APP_ENV:-development}"
