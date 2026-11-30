@@ -159,6 +159,7 @@ export class AuthService {
         nickname: session.nickname,
         phoneMasked: session.phoneMasked,
         status: session.status,
+        avatarUrl: session.avatarUrl,
       },
       expiresAt: expiresAt.toISOString(),
     };
@@ -231,6 +232,7 @@ export class AuthService {
       nickname: user.nickname ?? '旅行者',
       phoneMasked: this.phoneCrypto.mask(phone),
       status: user.status,
+      avatarUrl: user.avatar_url,
     };
   }
 

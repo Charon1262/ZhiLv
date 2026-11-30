@@ -41,6 +41,32 @@ a {
   margin-top: var(--zl-space-3);
 }
 
+/*
+ * 列表容器：手机单列，宽屏两列。
+ * grid 用 gap 控制间距，因此要压掉相邻卡片的 margin-top，否则间距翻倍。
+ */
+.zl-list {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--zl-space-3);
+}
+
+.zl-list > .zl-card + .zl-card {
+  margin-top: 0;
+}
+
+@media (min-width: 900px) {
+  .zl-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1440px) {
+  .zl-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 .zl-title {
   margin: 0 0 var(--zl-space-2);
   font-size: var(--zl-font-lg);
@@ -70,18 +96,42 @@ a {
 .zl-dot--off {
   background: var(--zl-color-danger);
 }
-/* 桌面宽度下把移动端页面收敛成居中窄栏，避免被拉满整屏 */
+/*
+ * 两档响应式：
+ *  - 中等宽度（平板/小窗）：仍收敛成手机宽度，避免布局被拉散
+ *  - 宽屏（≥900）：放宽到 880，供列表两列与详情分栏使用
+ */
 @media (min-width: 520px) {
   .zl-page {
-    max-width: 480px;
+    max-width: var(--zl-content-width);
     margin: 0 auto;
     box-shadow: 0 0 0 1px var(--zl-border);
     background: var(--zl-bg-page);
   }
 
-  .van-tabbar {
-    max-width: 480px;
+  /*
+   * Vant 的 tabbar 是 left:0 + right:0 撑满的，只设 left:50% 会被它自己的 left:0 覆盖，
+   * 结果是「钉在左边 + 再左移半个身位」，整体跑出屏幕。必须同时把 right 松开。
+   * 用 #app 提升优先级，避免依赖样式加载顺序。
+   */
+  #app .van-tabbar {
     left: 50%;
+    right: auto;
+    width: 100%;
+    max-width: var(--zl-content-width);
     transform: translateX(-50%);
+  }
+}
+
+@media (min-width: 900px) {
+  :root {
+    --zl-content-width: var(--zl-content-width-wide);
+  }
+}
+
+/* 大屏再放宽一档：否则 1440 以上两侧留白过多，内容显得被挤在中间 */
+@media (min-width: 1440px) {
+  :root {
+    --zl-content-width: var(--zl-content-width-xl);
   }
 }

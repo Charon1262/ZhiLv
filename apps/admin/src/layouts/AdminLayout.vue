@@ -37,7 +37,21 @@
     <el-container>
       <el-header class="layout__header">
         <span class="layout__crumb">{{ currentTitle }}</span>
-        <el-tag type="info" effect="plain" size="small">本地开发环境</el-tag>
+        <div class="layout__right">
+          <el-tag type="info" effect="plain" size="small">本地开发环境</el-tag>
+          <el-dropdown @command="onCommand">
+            <span class="account">
+              {{ admin?.displayName ?? '未登录' }}
+              <el-icon><ArrowDown /></el-icon>
+            </span>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item disabled>{{ admin?.username }}</el-dropdown-item>
+                <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </div>
       </el-header>
       <el-main class="layout__main">
         <router-view />
@@ -47,8 +61,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
-import { useRoute } from 'vue-router';
+import { computed, onMounted, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { ElMessage } from 'element-plus';
+import type { AdminIdentity } from '@zhilv/contracts';
+import { adminLogout, adminSession, setAdminToken } from '@/api/admin';
 import {
   ChatDotSquare,
   CollectionTag,
@@ -71,9 +88,47 @@ const titleMap: Record<string, string> = {
 };
 
 const currentTitle = computed(() => titleMap[route.path] ?? '运营后台');
+
+const router = useRouter();
+const admin = ref<AdminIdentity | null>(null);
+
+async function onCommand(command: string): Promise<void> {
+  if (command !== 'logout') return;
+  try {
+    await adminLogout();
+  } catch {
+    // 会话可能已过期，本地照常清理
+  }
+  setAdminToken(null);
+  ElMessage.success('已退出登录');
+  await router.replace('/login');
+}
+
+onMounted(async () => {
+  try {
+    admin.value = await adminSession();
+  } catch {
+    setAdminToken(null);
+    await router.replace('/login');
+  }
+});
 </script>
 
 <style scoped>
+.layout__right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.account {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--zl-text-2);
+}
 .layout {
   height: 100vh;
 }

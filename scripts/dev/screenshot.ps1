@@ -1,5 +1,6 @@
 ﻿param(
     [Parameter(Mandatory = $true)][string]$Token,
+    [string]$StorageKey = 'zhilv.token',
     [Parameter(Mandatory = $true)][string]$Url,
     [Parameter(Mandatory = $true)][string]$OutFile,
     [int]$Width = 500,
@@ -59,11 +60,12 @@ try {
 
     Send-Cdp "Page.enable" @{} | Out-Null
     Send-Cdp "Runtime.enable" @{} | Out-Null
-    Send-Cdp "Page.navigate" @{ url = "http://localhost:5173/login" } | Out-Null
+    $origin = ([Uri]$Url).GetLeftPart([UriPartial]::Authority)
+    Send-Cdp "Page.navigate" @{ url = "$origin/login" } | Out-Null
     Start-Sleep -Seconds 4
 
     $evalId = Send-Cdp "Runtime.evaluate" @{
-        expression = "localStorage.setItem('zhilv.token','$Token'); 'ok'"
+        expression = "localStorage.setItem('$StorageKey','$Token'); 'ok'"
     }
     Receive-Cdp $evalId | Out-Null
 

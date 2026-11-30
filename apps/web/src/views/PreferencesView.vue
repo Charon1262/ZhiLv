@@ -1,12 +1,19 @@
 <template>
   <div class="zl-page">
-    <h1 class="zl-title">偏好设置</h1>
-    <p class="zl-muted">规划时默认带入，减少每次重复填写。</p>
+    <header class="appbar">
+      <button class="appbar__icon" aria-label="返回" @click="back">
+        <van-icon name="arrow-left" size="18" />
+      </button>
+      <div>
+        <p class="appbar__title">偏好预设</p>
+        <p class="appbar__sub">规划时默认带入，减少重复填写</p>
+      </div>
+    </header>
 
     <section v-for="group in groups" :key="group.key" class="zl-card">
-      <div class="zl-row">
-        <h2 class="group__title">{{ group.label }}</h2>
-        <span class="zl-muted">{{ group.hint }}</span>
+      <div class="block-head">
+        <p class="block-title">{{ group.label }}</p>
+        <span class="block-tag">{{ selectedCount(group.key) }} 项已选</span>
       </div>
       <div class="chips">
         <span
@@ -21,9 +28,10 @@
     </section>
 
     <section class="zl-card">
-      <h2 class="group__title">同行人模板</h2>
-      <p class="zl-muted">新建方案时默认按此人数计算预算。</p>
-
+      <div class="block-head">
+        <p class="block-title">同行人模板</p>
+        <span class="block-tag">新建方案时默认带入</span>
+      </div>
       <van-cell title="成人">
         <template #right-icon><van-stepper v-model="template.adults" :min="1" :max="20" /></template>
       </van-cell>
@@ -46,14 +54,25 @@
       </van-cell>
     </section>
 
-    <van-button block type="primary" :loading="saving" @click="save">保存偏好</van-button>
+        <p class="footnote">偏好多选不强制；时间均为系统推算，行程中会分层标注「可核实 / 预估」。</p>
+
+    <van-button block type="primary" class="mt-12" :loading="saving" @click="save">
+      保存偏好
+    </van-button>
   </div>
 </template>
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import { showToast } from 'vant';
 import { fetchPreferences, savePreferences } from '@/api/http';
+
+const router = useRouter();
+
+function back(): void {
+  router.back();
+}
 
 /**
  * 临时标签选项：M15 标签模块接入后改为 GET /api/v1/tags 拉取，
@@ -101,6 +120,10 @@ const template = reactive({
 });
 
 const saving = ref(false);
+
+function selectedCount(key: string): number {
+  return selected[key]?.length ?? 0;
+}
 
 function isActive(key: string, tag: string): boolean {
   return selected[key]?.includes(tag) ?? false;
@@ -159,6 +182,65 @@ onMounted(load);
 </script>
 
 <style scoped>
+.appbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 0 14px;
+}
+
+.appbar__icon {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border: none;
+  background: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--zl-text-2);
+}
+
+.appbar__title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.appbar__sub {
+  margin: 1px 0 0;
+  font-size: 11.5px;
+  color: var(--zl-text-3);
+}
+
+.block-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.block-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.block-tag {
+  font-size: 11px;
+  color: var(--zl-color-primary);
+}
+
+.footnote {
+  margin: 16px 0 0;
+  font-size: 10.5px;
+  color: var(--zl-text-3);
+  line-height: 1.7;
+}
+
+.mt-12 {
+  margin-top: 12px;
+}
 .group__title {
   margin: 0;
   font-size: var(--zl-font-md);

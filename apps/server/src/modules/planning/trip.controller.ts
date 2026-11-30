@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   HttpCode,
+  NotFoundException,
   Param,
   ParseIntPipe,
   Patch,
@@ -11,11 +12,15 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
+import { ErrorCode } from '@zhilv/contracts';
 import type {
   GenerateAccepted,
   NodeCandidate,
   TripChangeEntry,
+  DeletedTripEntry,
   TripDetail,
+  TripChecklist,
+  ChecklistGroup,
   TripListEntry,
   ValidationResult,
 } from '@zhilv/contracts';
@@ -24,18 +29,26 @@ import {
   replaceNodeSchema,
   updateNodeSchema,
   updateTripSchema,
+  updateChecklistItemSchema,
+  CHECKLIST_CATEGORIES,
+  CATEGORY_LABEL,
 } from '@zhilv/contracts';
 import { SessionGuard, CurrentUser } from '../../shared/auth/auth.module';
 import { parseOrThrow } from '../../shared/common/validate';
 import { TripService } from './trip.service';
+import { ChecklistService } from './checklist.service';
 
 @Controller('v1/trips')
 @UseGuards(SessionGuard)
 export class TripController {
-  constructor(private readonly trips: TripService) {}
+  constructor(
+    private readonly trips: TripService,
+    private readonly checklist: ChecklistService,
+  ) {}
 
   /** 生成方案：异步任务，返回 taskId（04 §3.3） */
   @Post('generate')
+  @HttpCode(202)
   async generate(
     @CurrentUser() user: { id: number },
     @Body() body: unknown,
@@ -51,6 +64,23 @@ export class TripController {
   }
 
   /** 行程详情：时间轴、预算、约束报告 */
+  /** 最近删除的行程 */
+  @Get('deleted')
+  getDeleted(@CurrentUser() user: { id: number }): Promise<DeletedTripEntry[]> {
+    return this.trips.listDeleted(user.id);
+  }
+
+  /** 恢复已删除行程 */
+  @Post(':id/restore')
+  @HttpCode(200)
+  async restore(
+    @CurrentUser() user: { id: number },
+    @Param('id', ParseIntPipe) tripId: number,
+  ): Promise<{ ok: boolean }> {
+    await this.trips.restore(tripId, user.id);
+    return { ok: true };
+  }
+
   @Get(':id')
   detail(
     @CurrentUser() user: { id: number },
@@ -88,6 +118,47 @@ export class TripController {
     @Param('id', ParseIntPipe) tripId: number,
   ): Promise<{ ok: boolean }> {
     await this.trips.remove(tripId, user.id);
+    return { ok: true };
+  }
+
+  /* ------------------------------ 行前准备清单 ------------------------------ */
+
+  @Get(':id/checklist')
+  async getChecklist(
+    @CurrentUser() user: { id: number },
+    @Param('id', ParseIntPipe) tripId: number,
+  ): Promise<TripChecklist> {
+    await this.trips.assertMember(tripId, user.id);
+    const { items } = await this.checklist.list(tripId);
+
+    const groups: ChecklistGroup[] = CHECKLIST_CATEGORIES.map((category) => ({
+      category,
+      label: CATEGORY_LABEL[category],
+      items: items.filter((item) => item.category === category),
+    })).filter((group) => group.items.length > 0);
+
+    return {
+      tripId,
+      done: items.filter((item) => item.checked).length,
+      total: items.length,
+      groups,
+    };
+  }
+
+  @Patch(':id/checklist/:itemId')
+  @HttpCode(200)
+  async updateChecklistItem(
+    @CurrentUser() user: { id: number },
+    @Param('id', ParseIntPipe) tripId: number,
+    @Param('itemId', ParseIntPipe) itemId: number,
+    @Body() body: unknown,
+  ): Promise<{ ok: boolean }> {
+    await this.trips.assertMember(tripId, user.id);
+    const input = parseOrThrow(updateChecklistItemSchema, body);
+    const ok = await this.checklist.setChecked(itemId, tripId, user.id, input.checked);
+    if (!ok) {
+      throw new NotFoundException({ code: ErrorCode.NotFound, message: '清单项不存在' });
+    }
     return { ok: true };
   }
 

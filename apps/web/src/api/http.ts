@@ -1,6 +1,7 @@
 import { createApiClient } from '@zhilv/api-client';
 import type {
   AgreementInfo,
+  AvatarUploadResult,
   DeactivationInfo,
   GenerateAccepted,
   HomePayload,
@@ -15,8 +16,7 @@ import type {
   SessionInfo,
   ChatConfirmResult,
   DestinationItem,
-  ExportAccepted,
-  ExportRecord,
+  ProposalDetail,
   FavoriteItem,
   PoiCard,
   PoiDetail,
@@ -34,6 +34,8 @@ import type {
   NodeCandidate,
   TaskState,
   TripChangeEntry,
+  DeletedTripEntry,
+  TripChecklist,
   TripDetail,
   TripListEntry,
   UpdateProfileInput,
@@ -303,16 +305,47 @@ export function fetchTripTips(tripId: number): Promise<TipCard[]> {
 export function dismissTripTip(tripId: number, tipId: number): Promise<{ ok: boolean }> {
   return http.post<{ ok: boolean }>(`/v1/trips/${tripId}/tips/${tipId}/dismiss`, {});
 }
-/* ---------- M13 导出 ---------- */
+/* ---------- M09 AI 调整提案 ---------- */
 
-export function requestExport(tripId: number): Promise<ExportAccepted> {
-  return http.post<ExportAccepted>(`/v1/trips/${tripId}/export`, {});
+export function createProposal(tripId: number, instruction: string): Promise<ProposalDetail> {
+  return http.post<ProposalDetail>(`/v1/trips/${tripId}/proposals`, { instruction });
 }
 
-export function fetchExports(tripId: number): Promise<ExportRecord[]> {
-  return http.get<ExportRecord[]>(`/v1/trips/${tripId}/exports`);
+export function fetchPendingProposal(tripId: number): Promise<ProposalDetail | null> {
+  return http.get<ProposalDetail | null>(`/v1/trips/${tripId}/proposals`);
 }
 
-export function exportDownloadUrl(exportId: number): string {
-  return `${http.baseUrl}/v1/exports/${exportId}/download`;
+export function applyProposal(proposalId: number): Promise<unknown> {
+  return http.post<unknown>(`/v1/proposals/${proposalId}/apply`, {});
+}
+
+export function rejectProposal(proposalId: number): Promise<{ ok: boolean }> {
+  return http.post<{ ok: boolean }>(`/v1/proposals/${proposalId}/reject`, {});
+}
+/* ---------- 头像 ---------- */
+
+export function uploadAvatar(dataUrl: string): Promise<AvatarUploadResult> {
+  return http.post<AvatarUploadResult>('/v1/me/avatar', { dataUrl });
+}
+/* ---------------------------- 行前准备清单 ---------------------------- */
+
+export function fetchChecklist(tripId: number): Promise<TripChecklist> {
+  return http.get<TripChecklist>(`/v1/trips/${tripId}/checklist`);
+}
+
+export function updateChecklistItem(
+  tripId: number,
+  itemId: number,
+  checked: boolean,
+): Promise<{ ok: boolean }> {
+  return http.patch<{ ok: boolean }>(`/v1/trips/${tripId}/checklist/${itemId}`, { checked });
+}
+/* ---------------------------- 最近删除 ---------------------------- */
+
+export function fetchDeletedTrips(): Promise<DeletedTripEntry[]> {
+  return http.get<DeletedTripEntry[]>('/v1/trips/deleted');
+}
+
+export function restoreTrip(tripId: number): Promise<{ ok: boolean }> {
+  return http.post<{ ok: boolean }>(`/v1/trips/${tripId}/restore`, {});
 }

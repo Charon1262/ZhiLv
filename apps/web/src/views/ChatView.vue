@@ -1,20 +1,34 @@
 <template>
   <div class="chat">
-    <header class="chat__head">
-      <router-link to="/plan" class="chat__back">← 返回</router-link>
-      <span class="chat__title">对话生成</span>
-      <span class="chat__hint">规则版</span>
+    <header class="appbar">
+      <button class="appbar__icon" aria-label="返回" @click="back">
+        <van-icon name="arrow-left" size="18" />
+      </button>
+      <div class="appbar__main">
+        <p class="appbar__title">直接说，帮你排</p>
+        <p class="appbar__sub">说一句话，我来解析条件</p>
+      </div>
+      <div class="appbar__right">
+        <button class="appbar__icon" aria-label="改用表单" @click="goForm">
+          <van-icon name="edit" size="17" />
+        </button>
+      </div>
     </header>
 
-    <main ref="listRef" class="chat__list">
+    <main ref="listRef" class="chat-scroll">
+      <p class="chat-day">今天 {{ nowText }}</p>
       <div
         v-for="(message, index) in messages"
         :key="index"
-        :class="['bubble', message.role === 'user' ? 'bubble--me' : 'bubble--ai']"
+        :class="['msg', message.role === 'user' ? 'msg--me' : '']"
       >
-        {{ message.text }}
+        <span class="msg__avatar">{{ message.role === 'user' ? '我' : '知' }}</span>
+        <div class="bubble">{{ message.text }}</div>
       </div>
-      <p v-if="sending" class="thinking">正在理解…</p>
+      <div v-if="sending" class="msg">
+        <span class="msg__avatar">知</span>
+        <div class="bubble typing">正在理解</div>
+      </div>
     </main>
 
     <footer class="chat__foot">
@@ -25,17 +39,16 @@
         </van-button>
       </div>
 
-      <div class="composer">
+      <div class="chat-bar">
         <input
           v-model="input"
-          class="composer__input"
-          placeholder="例如：下周末带娃去上海玩三天，预算三千五"
+          placeholder="比如：下周末带娃去上海苏州玩三天，预算三千五"
           :disabled="sending"
           @keyup.enter="send"
         />
-        <van-button size="small" type="primary" :disabled="!input.trim() || sending" @click="send">
-          发送
-        </van-button>
+        <button aria-label="发送" :disabled="!input.trim() || sending" @click="send">
+          <van-icon name="guide-o" size="18" />
+        </button>
       </div>
     </footer>
   </div>
@@ -59,6 +72,19 @@ const sessionId = ref<number | null>(null);
 const canConfirm = ref(false);
 const parsed = ref<ConditionDraft | null>(null);
 const listRef = ref<HTMLElement | null>(null);
+
+const nowText = computed(() => {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+});
+
+function back(): void {
+  router.back();
+}
+
+function goForm(): void {
+  void router.push('/plan');
+}
 
 const summary = computed(() => {
   const draft = parsed.value;
@@ -148,73 +174,124 @@ onMounted(init);
   display: flex;
   flex-direction: column;
   height: calc(100vh - var(--zl-tabbar-height));
-  background: var(--zl-bg-page);
+  background: #f7f8fa;
 }
 
-.chat__head {
+/* ---------- 顶栏 ---------- */
+.appbar {
+  flex: none;
   display: flex;
   align-items: center;
-  gap: var(--zl-space-2);
+  gap: 10px;
   padding: var(--zl-space-3) var(--zl-space-4);
   background: #fff;
   border-bottom: 1px solid var(--zl-border);
 }
 
-.chat__back {
-  color: var(--zl-text-3);
-  font-size: var(--zl-font-sm);
+.appbar__main {
+  flex: 1;
+  min-width: 0;
 }
 
-.chat__title {
+.appbar__title {
+  margin: 0;
+  font-size: 15px;
   font-weight: 600;
 }
 
-.chat__hint {
-  margin-left: auto;
-  font-size: 10px;
-  color: var(--zl-color-warning);
-  background: #fffbeb;
-  padding: 2px 6px;
-  border-radius: var(--zl-radius-full);
+.appbar__sub {
+  margin: 1px 0 0;
+  font-size: 11.5px;
+  color: var(--zl-text-3);
 }
 
-.chat__list {
+.appbar__right {
+  display: flex;
+  gap: 2px;
+}
+
+.appbar__icon {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border: none;
+  background: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--zl-text-2);
+}
+
+/* ---------- 消息列表 ---------- */
+.chat-scroll {
   flex: 1;
   overflow-y: auto;
-  padding: var(--zl-space-4);
+  padding: 4px 14px 18px;
+}
+
+.chat-day {
+  margin: 10px 0 14px;
+  text-align: center;
+  font-size: 10.5px;
+  color: var(--zl-text-3);
+}
+
+.msg {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.msg--me {
+  flex-direction: row-reverse;
+}
+
+.msg__avatar {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--zl-color-primary);
+  color: #fff;
+}
+
+.msg--me .msg__avatar {
+  background: #dfe6ef;
+  color: var(--zl-color-primary);
 }
 
 .bubble {
-  max-width: 80%;
-  margin-bottom: var(--zl-space-3);
-  padding: var(--zl-space-3);
-  border-radius: var(--zl-radius-lg);
-  font-size: var(--zl-font-sm);
+  max-width: 258px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  background: #fff;
+  border: 1px solid var(--zl-border);
+  font-size: 13px;
   line-height: 1.6;
+  color: var(--zl-text-1);
+  box-shadow: var(--zl-shadow-sm);
   word-break: break-word;
 }
 
-.bubble--ai {
-  background: #fff;
-  border: 1px solid var(--zl-border);
-  border-top-left-radius: 4px;
-}
-
-.bubble--me {
-  margin-left: auto;
+.msg--me .bubble {
   background: var(--zl-color-primary);
+  border-color: var(--zl-color-primary);
   color: #fff;
-  border-top-right-radius: 4px;
 }
 
-.thinking {
-  margin: 0;
+.typing {
   color: var(--zl-text-3);
-  font-size: var(--zl-font-xs);
 }
 
+/* ---------- 输入区 ---------- */
 .chat__foot {
-  padding: var(--zl-space-3) var(--zl-space-4) var(--zl-space-4);
+  flex: none;
+  padding: 9px 14px var(--zl-space-4);
   background: #fff;
   border-top: 1px solid var(--zl-border);
 }
@@ -236,17 +313,41 @@ onMounted(init);
   color: var(--zl-color-primary);
 }
 
-.composer {
+.chat-bar {
   display: flex;
-  gap: var(--zl-space-2);
+  align-items: center;
+  gap: 8px;
 }
 
-.composer__input {
+.chat-bar input {
   flex: 1;
+  height: 40px;
+  border-radius: 999px;
   border: 1px solid var(--zl-border);
-  border-radius: var(--zl-radius-full);
-  padding: 8px 14px;
-  font-size: var(--zl-font-sm);
+  padding: 0 15px;
+  font-size: 13px;
   outline: none;
+  background: #f7f8fa;
+}
+
+.chat-bar input:focus {
+  border-color: var(--zl-color-primary);
+  background: #fff;
+}
+
+.chat-bar button {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: 50%;
+  background: var(--zl-color-primary);
+  color: #fff;
+  display: grid;
+  place-items: center;
+}
+
+.chat-bar button:disabled {
+  opacity: 0.45;
 }
 </style>

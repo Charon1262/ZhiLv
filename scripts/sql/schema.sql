@@ -1,599 +1,863 @@
 -- =====================================================================
--- 知旅 · 数据库 Schema（PostgreSQL 16）
--- 版本：v1.0 ／ 对应设计：docs/design/03.数据库设计.md
+-- 知旅 · 数据库结构快照（PostgreSQL 16）
 --
--- 规范遵循（docs/rules/database-rules.md）：
---   1) 表名、字段名统一 snake_case、单数
---   2) 主键统一 bigint 自增（identity），字段名 id
---   3) 逻辑关联用 xxx_id 字段，禁止物理外键（本文件不含任何 FOREIGN KEY）
---   4) 金额 numeric(10,2)；时间 timestamptz（UTC 存储）
---   5) 状态字段一律 varchar + CHECK 约束，取值有限且有注释
---   6) 业务唯一性用唯一索引表达
---   7) 不使用保留字作为对象名（用户表命名为 app_user，避免 user）
+-- ⚠ 本文件由 pg_dump 生成，仅供查阅，不要用它变更数据库。
+--    可执行入口是迁移：scripts/sql/migrations/ + apps/server/scripts/migrate.mjs
+--    建库 / 升级：cd apps\server && npm run db:migrate
+--
+-- 结构变更请新增 000X_xxx.sql，然后重新生成本文件，保证快照与迁移结果一致。
+-- 生成时间：2026-11-30 16:29
 -- =====================================================================
-
--- 中文模糊搜索扩展（设计 §8 DB-02 已确认启用）
-create extension if not exists pg_trgm;
-
--- ---------------------------------------------------------------------
--- D1 用户与身份（M01 / M02 / M18）
--- ---------------------------------------------------------------------
-
--- 账号主体。手机号以“密文 + HMAC 索引”双列存储（ADR-12）：
---   phone_cipher 用于展示与回填，phone_hash 用于唯一性与精确查询。
-create table app_user (
-    id                    bigint generated always as identity primary key,
-    phone_cipher          text,
-    phone_hash            char(64),
-    wechat_openid         varchar(64),
-    nickname              varchar(64),
-    avatar_url            text,
-    status                varchar(16)    not null default 'active',
-    agreement_version     varchar(32),
-    agreement_accepted_at timestamptz,
-    last_login_at         timestamptz,
-    deletion_requested_at timestamptz,
-    deletion_due_at       timestamptz,
-    anonymized_at         timestamptz,
-    created_at            timestamptz    not null default now(),
-    updated_at            timestamptz    not null default now(),
-    constraint ck_app_user_status
-        check (status in ('active', 'disabled', 'deactivated')),
-    -- 匿名化后手机号双列置空，释放唯一索引，允许该手机号重新注册
-    constraint ck_app_user_phone
-        check (anonymized_at is not null
-               or (phone_cipher is not null and phone_hash is not null))
+\restrict iCgqYiYnrdOfbGe7tfvXqxXih5S4nwDgiBGOJaC7uHRtaBuvP2cXdivvUeHxRdw
+CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
+COMMENT ON EXTENSION pg_trgm IS 'text similarity measurement and index searching based on trigrams';
+CREATE TABLE public.admin_permission (
+    id bigint NOT NULL,
+    code character varying(64) NOT NULL,
+    name character varying(64) NOT NULL,
+    module character varying(32) NOT NULL
 );
-create unique index uk_app_user_phone_hash on app_user (phone_hash)
-    where phone_hash is not null;
-create unique index uk_app_user_wechat on app_user (wechat_openid)
-    where wechat_openid is not null;
-create index idx_app_user_status on app_user (status, created_at desc);
-comment on table app_user is '游客账号主体；注销 7 天冷静期后匿名化，行保留以支撑协作行程展示';
-
--- 偏好预设：常用标签、同行人模板（FR-USER-02）。一类只保留一条。
-create table user_preference (
-    id         bigint generated always as identity primary key,
-    user_id    bigint       not null,
-    kind       varchar(32)  not null,
-    payload    jsonb        not null default '{}'::jsonb,
-    created_at timestamptz  not null default now(),
-    updated_at timestamptz  not null default now(),
-    constraint ck_user_preference_kind check (kind in ('pref_tags', 'traveler_template'))
+ALTER TABLE public.admin_permission ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.admin_permission_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
 );
-create unique index uk_user_preference on user_preference (user_id, kind);
-
--- 登录验证码（当前为固定测试码，接入短信后复用同表，ADR-13）
-create table verification_code (
-    id         bigint generated always as identity primary key,
-    phone_hash char(64)    not null,
-    code       varchar(8)  not null,
-    scene      varchar(16) not null default 'login',
-    expires_at timestamptz not null,
-    used_at    timestamptz,
-    attempts   smallint    not null default 0,
-    created_at timestamptz not null default now(),
-    constraint ck_verification_scene check (scene in ('login', 'rebind', 'deactivate'))
+CREATE TABLE public.admin_role (
+    id bigint NOT NULL,
+    code character varying(32) NOT NULL,
+    name character varying(64) NOT NULL,
+    description character varying(255),
+    created_at timestamp with time zone DEFAULT now() NOT NULL
 );
-create index idx_verification_phone on verification_code (phone_hash, created_at desc);
-
--- ---------------------------------------------------------------------
--- D2 规划（M04–M09）
--- ---------------------------------------------------------------------
-
--- 行程：系统唯一的核心聚合。草稿仅创建者可见（BR-18）；无人接手时归档只读（BR-20）。
-create table trip (
-    id                    bigint generated always as identity primary key,
-    owner_id              bigint         not null,
-    title                 varchar(128)   not null,
-    status                varchar(16)    not null default 'draft',
-    input_source          varchar(16)    not null default 'form',
-    start_date            date           not null,
-    end_date              date           not null,
-    day_count             smallint       not null,
-    city_count            smallint       not null default 1,
-    travelers             jsonb          not null default '{}'::jsonb,
-    budget_amount         numeric(10, 2) not null,
-    budget_is_estimated   boolean        not null default false,
-    condition_snapshot    jsonb          not null default '{}'::jsonb,
-    constraint_report     jsonb          not null default '{}'::jsonb,
-    saved_at              timestamptz,
-    archived_at           timestamptz,
-    deleted_at            timestamptz,
-    purge_after           timestamptz,
-    created_at            timestamptz    not null default now(),
-    updated_at            timestamptz    not null default now(),
-    constraint ck_trip_status
-        check (status in ('draft', 'confirmed', 'archived', 'deleted')),
-    constraint ck_trip_input_source
-        check (input_source in ('form', 'chat', 'import')),
-    constraint ck_trip_budget check (budget_amount >= 0),
-    constraint ck_trip_date check (end_date >= start_date)
+ALTER TABLE public.admin_role ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.admin_role_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
 );
-create index idx_trip_owner on trip (owner_id, status, start_date desc);
-create index idx_trip_purge on trip (purge_after) where deleted_at is not null;
-comment on table trip is '一次出行的方案；condition_snapshot 存条件对象，constraint_report 存约束满足报告';
-
--- 城市段：多城行程按城市划分的连续日期区间
-create table trip_city_segment (
-    id         bigint generated always as identity primary key,
-    trip_id    bigint      not null,
-    city_code  varchar(16) not null,
-    city_name  varchar(64) not null,
-    seq        smallint    not null,
-    start_date date        not null,
-    end_date   date        not null,
-    created_at timestamptz not null default now(),
-    constraint ck_segment_date check (end_date >= start_date)
+CREATE TABLE public.admin_user (
+    id bigint NOT NULL,
+    username character varying(64) NOT NULL,
+    password_hash character varying(255) NOT NULL,
+    display_name character varying(64) NOT NULL,
+    status character varying(16) DEFAULT 'active'::character varying NOT NULL,
+    last_login_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_admin_status CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'disabled'::character varying])::text[])))
 );
-create unique index uk_segment_seq on trip_city_segment (trip_id, seq);
-create index idx_segment_trip on trip_city_segment (trip_id);
-
--- 天：时间轴的容器。转移日（D2 上海→苏州）归属规则见设计文档 8.2
-create table trip_day (
-    id              bigint generated always as identity primary key,
-    trip_id         bigint       not null,
-    day_index       smallint     not null,
-    trip_date       date         not null,
-    city_segment_id bigint       not null,
-    city_label      varchar(64)  not null,
-    day_cost        numeric(10, 2) not null default 0,
-    note            varchar(255),
-    created_at      timestamptz  not null default now(),
-    constraint ck_trip_day_index check (day_index >= 1)
+ALTER TABLE public.admin_user ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.admin_user_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
 );
-create unique index uk_trip_day on trip_day (trip_id, day_index);
-create index idx_trip_day_date on trip_day (trip_id, trip_date);
-
--- 节点：时间轴上的一个活动
-create table trip_node (
-    id                  bigint generated always as identity primary key,
-    trip_id             bigint         not null,
-    trip_day_id         bigint         not null,
-    seq                 smallint       not null,
-    node_type           varchar(16)    not null,
-    poi_id              bigint,
-    name                varchar(128)   not null,
-    start_time          time,
-    end_time            time,
-    duration_minutes    smallint,
-    cost_amount         numeric(10, 2) not null default 0,
-    transport_mode      varchar(16),
-    transport_minutes   smallint,
-    time_confidence     varchar(16)    not null default 'estimate',
-    reason_text         varchar(255),
-    source_type         varchar(16)    not null default 'system',
-    is_pending_info     boolean        not null default false,
-    remark              varchar(255),
-    created_at          timestamptz    not null default now(),
-    updated_at          timestamptz    not null default now(),
-    constraint ck_node_type
-        check (node_type in ('sight', 'food', 'stay', 'transport')),
-    constraint ck_node_confidence
-        check (time_confidence in ('verified', 'estimate')),
-    constraint ck_node_source
-        check (source_type in ('system', 'guide', 'manual', 'favorite')),
-    constraint ck_node_cost check (cost_amount >= 0)
+CREATE TABLE public.admin_user_role (
+    id bigint NOT NULL,
+    admin_user_id bigint NOT NULL,
+    role_id bigint NOT NULL
 );
-create index idx_node_trip on trip_node (trip_id, trip_day_id, seq);
-create index idx_node_poi on trip_node (poi_id) where poi_id is not null;
-comment on table trip_node is '时间轴节点；is_pending_info 用于攻略导入的“待补全”占位';
-
--- 协作成员（BR-10：行程仅参与者可见）
-create table trip_member (
-    id         bigint generated always as identity primary key,
-    trip_id    bigint      not null,
-    user_id    bigint      not null,
-    role       varchar(16) not null default 'member',
-    joined_at  timestamptz not null default now(),
-    removed_at timestamptz,
-    constraint ck_member_role check (role in ('owner', 'member'))
+ALTER TABLE public.admin_user_role ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.admin_user_role_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
 );
-create unique index uk_member on trip_member (trip_id, user_id);
-create index idx_member_user on trip_member (user_id, joined_at desc);
-
--- 邀请码（BR-08：≤6 人、7 天有效、可重置）
-create table trip_invitation (
-    id          bigint generated always as identity primary key,
-    trip_id     bigint      not null,
-    code        varchar(16) not null,
-    created_by  bigint      not null,
-    max_members smallint    not null default 6,
-    used_count  smallint    not null default 0,
-    expires_at  timestamptz not null,
-    status      varchar(16) not null default 'active',
-    created_at  timestamptz not null default now(),
-    constraint ck_invitation_status
-        check (status in ('active', 'expired', 'revoked'))
+CREATE TABLE public.analytics_event (
+    id bigint NOT NULL,
+    event_name character varying(64) NOT NULL,
+    user_id bigint,
+    trip_id bigint,
+    props jsonb DEFAULT '{}'::jsonb NOT NULL,
+    occurred_at timestamp with time zone NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
 );
-create unique index uk_invitation_code on trip_invitation (code) where status = 'active';
-create index idx_invitation_trip on trip_invitation (trip_id, status);
-
--- 行程变更记录（BR-19：独立于操作日志，仅行程参与者可见）
-create table trip_change_log (
-    id             bigint generated always as identity primary key,
-    trip_id        bigint      not null,
-    actor_id       bigint      not null,
-    actor_role     varchar(16) not null,
-    change_type    varchar(32) not null,
-    target_node_id bigint,
-    source         varchar(16) not null default 'manual',
-    before_data    jsonb,
-    after_data     jsonb,
-    created_at     timestamptz not null default now(),
-    constraint ck_change_type check (change_type in (
-        'node_add', 'node_remove', 'node_replace', 'node_move',
-        'node_time', 'condition_change', 'member_change',
-        'owner_transfer', 'archive')),
-    constraint ck_change_source check (source in ('manual', 'assistant'))
+ALTER TABLE public.analytics_event ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.analytics_event_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
 );
-create index idx_change_trip on trip_change_log (trip_id, created_at desc);
-
--- AI 调整提案（BR-17：提案制，未确认不写行程）
-create table trip_proposal (
-    id               bigint generated always as identity primary key,
-    trip_id          bigint      not null,
-    initiator_id     bigint      not null,
-    instruction_text varchar(500) not null,
-    changes          jsonb       not null default '[]'::jsonb,
-    impact           jsonb       not null default '{}'::jsonb,
-    status           varchar(16) not null default 'pending',
-    applied_at       timestamptz,
-    created_at       timestamptz not null default now(),
-    constraint ck_proposal_status
-        check (status in ('pending', 'applied', 'rejected', 'expired'))
+CREATE TABLE public.app_user (
+    id bigint NOT NULL,
+    phone_cipher text,
+    phone_hash character(64),
+    wechat_openid character varying(64),
+    nickname character varying(64),
+    avatar_url text,
+    status character varying(16) DEFAULT 'active'::character varying NOT NULL,
+    agreement_version character varying(32),
+    agreement_accepted_at timestamp with time zone,
+    last_login_at timestamp with time zone,
+    deletion_requested_at timestamp with time zone,
+    deletion_due_at timestamp with time zone,
+    anonymized_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_app_user_phone CHECK (((anonymized_at IS NOT NULL) OR ((phone_cipher IS NOT NULL) AND (phone_hash IS NOT NULL)))),
+    CONSTRAINT ck_app_user_status CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'disabled'::character varying, 'deactivated'::character varying])::text[])))
 );
-create index idx_proposal_trip on trip_proposal (trip_id, status);
-
--- 对话式规划会话（BR-15：确认后才可生成）
-create table chat_session (
-    id                 bigint generated always as identity primary key,
-    user_id            bigint      not null,
-    trip_id            bigint,
-    messages           jsonb       not null default '[]'::jsonb,
-    parsed_condition   jsonb       not null default '{}'::jsonb,
-    turn_count         smallint    not null default 0,
-    status             varchar(16) not null default 'active',
-    created_at         timestamptz not null default now(),
-    updated_at         timestamptz not null default now(),
-    constraint ck_chat_status
-        check (status in ('active', 'confirmed', 'abandoned'))
+COMMENT ON TABLE public.app_user IS '游客账号主体；注销 7 天冷静期后匿名化，行保留以支撑协作行程展示';
+ALTER TABLE public.app_user ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.app_user_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
 );
-create index idx_chat_user on chat_session (user_id, created_at desc);
-
--- 攻略导入记录（BR-16：不保存原文，只存解析结果与统计）
-create table guide_import (
-    id              bigint generated always as identity primary key,
-    user_id         bigint      not null,
-    trip_id         bigint,
-    source_type     varchar(16) not null,
-    char_count      integer     not null default 0,
-    extracted       jsonb       not null default '[]'::jsonb,
-    accepted_count  smallint    not null default 0,
-    created_at      timestamptz not null default now(),
-    constraint ck_guide_source check (source_type in ('text', 'link'))
+CREATE TABLE public.audit_log (
+    id bigint NOT NULL,
+    actor_id bigint,
+    actor_type character varying(16) NOT NULL,
+    action character varying(64) NOT NULL,
+    target_type character varying(32),
+    target_id bigint,
+    detail jsonb DEFAULT '{}'::jsonb NOT NULL,
+    result character varying(16) DEFAULT 'success'::character varying NOT NULL,
+    ip character varying(64),
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_audit_actor CHECK (((actor_type)::text = ANY ((ARRAY['admin'::character varying, 'user'::character varying, 'system'::character varying])::text[]))),
+    CONSTRAINT ck_audit_result CHECK (((result)::text = ANY ((ARRAY['success'::character varying, 'fail'::character varying])::text[])))
 );
-create index idx_guide_user on guide_import (user_id, created_at desc);
-comment on table guide_import is '不落原文（BR-16）；extracted 仅存解析出的点位与出处片段';
-
--- ---------------------------------------------------------------------
--- D3 旅行服务（M10–M13）
--- ---------------------------------------------------------------------
-
--- 统一收藏（DQ-06：行程与「我的行程·已收藏」是同一份）
-create table favorite (
-    id          bigint generated always as identity primary key,
-    user_id     bigint      not null,
-    target_type varchar(16) not null,
-    target_id   bigint      not null,
-    note        varchar(255),
-    category    varchar(32),
-    created_at  timestamptz not null default now(),
-    constraint ck_favorite_target check (target_type in ('poi', 'trip'))
+ALTER TABLE public.audit_log ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.audit_log_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
 );
-create unique index uk_favorite on favorite (user_id, target_type, target_id);
-create index idx_favorite_user on favorite (user_id, created_at desc);
-
--- 场景贴士关闭记录（FR-TIP-03：仅对本人、当天不重复）
-create table tip_dismissal (
-    id             bigint generated always as identity primary key,
-    user_id        bigint      not null,
-    trip_id        bigint      not null,
-    tip_id         bigint      not null,
-    dismissed_date date        not null,
-    created_at     timestamptz not null default now()
+CREATE TABLE public.chat_session (
+    id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    trip_id bigint,
+    messages jsonb DEFAULT '[]'::jsonb NOT NULL,
+    parsed_condition jsonb DEFAULT '{}'::jsonb NOT NULL,
+    turn_count smallint DEFAULT 0 NOT NULL,
+    status character varying(16) DEFAULT 'active'::character varying NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_chat_status CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'confirmed'::character varying, 'abandoned'::character varying])::text[])))
 );
-create unique index uk_tip_dismissal on tip_dismissal (user_id, trip_id, tip_id, dismissed_date);
-
--- 导出记录（FR-EXP-03）
-create table export_record (
-    id         bigint generated always as identity primary key,
-    trip_id    bigint      not null,
-    user_id    bigint      not null,
-    file_path  text        not null,
-    file_size  integer,
-    created_at timestamptz not null default now()
+ALTER TABLE public.chat_session ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.chat_session_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
 );
-create index idx_export_trip on export_record (trip_id, created_at desc);
-
--- ---------------------------------------------------------------------
--- D4 内容供给（M14–M17）
--- ---------------------------------------------------------------------
-
--- 目的地 / 城市（含开通开关，FR-ADM-01）
-create table destination (
-    id          bigint generated always as identity primary key,
-    city_code   varchar(16) not null,
-    name        varchar(64) not null,
-    province    varchar(32),
-    status      varchar(16) not null default 'open',
-    is_hot      boolean     not null default false,
-    sort_order  integer     not null default 0,
-    center_lat  numeric(9, 6),
-    center_lng  numeric(9, 6),
-    cover_url   text,
-    intro       text,
-    created_at  timestamptz not null default now(),
-    updated_at  timestamptz not null default now(),
-    constraint ck_destination_status check (status in ('open', 'closed'))
-);
-create unique index uk_destination_code on destination (city_code);
-create index idx_destination_hot on destination (status, is_hot, sort_order);
-
--- 内容主体：景点 / 餐饮 / 住宿统一建模，差异字段放 extra
-create table poi (
-    id                 bigint generated always as identity primary key,
-    destination_id     bigint       not null,
-    poi_type           varchar(16)  not null,
-    name               varchar(128) not null,
-    address            varchar(255),
-    lat                numeric(9, 6),
-    lng                numeric(9, 6),
-    open_hours         varchar(128),
-    suggested_minutes  smallint,
-    avg_cost           numeric(10, 2),
-    cover_url          text,
-    images             jsonb        not null default '[]'::jsonb,
-    extra              jsonb        not null default '{}'::jsonb,
-    status             varchar(16)  not null default 'visible',
-    source             varchar(16)  not null default 'vendor',
-    vendor_ref         varchar(64),
-    completeness_score smallint     not null default 0,
-    last_synced_at     timestamptz,
-    created_at         timestamptz  not null default now(),
-    updated_at         timestamptz  not null default now(),
-    constraint ck_poi_type check (poi_type in ('sight', 'food', 'stay')),
-    constraint ck_poi_status check (status in ('visible', 'offline')),
-    constraint ck_poi_source check (source in ('vendor', 'manual')),
-    constraint ck_poi_score check (completeness_score between 0 and 100)
-);
-create unique index uk_poi_vendor_ref on poi (vendor_ref) where vendor_ref is not null;
-create index idx_poi_city_type on poi (destination_id, poi_type, status);
-create index idx_poi_name_trgm on poi using gin (name gin_trgm_ops);
-comment on table poi is '景点/餐饮/住宿统一表；下架用 status，不物理删除（BR-06）';
-
--- 字段级来源与人工覆盖层（BR-05：人工校准永久优先）
-create table poi_field_source (
-    id            bigint generated always as identity primary key,
-    poi_id        bigint       not null,
-    field_name    varchar(64)  not null,
-    source_value  text,
-    manual_value  text,
-    calibrated_by bigint,
-    calibrated_at timestamptz,
-    updated_at    timestamptz  not null default now()
-);
-create unique index uk_field_source on poi_field_source (poi_id, field_name);
-create index idx_field_calibrated on poi_field_source (field_name) where manual_value is not null;
-comment on table poi_field_source is '有 manual_value 即视为已人工校准，同步不得覆盖（BR-05）';
-
--- 分域标签（BR-07：人群/兴趣/节奏/预算档四域独立）
-create table tag (
-    id         bigint generated always as identity primary key,
-    domain     varchar(16) not null,
-    name       varchar(32) not null,
-    sort_order integer     not null default 0,
-    status     varchar(16) not null default 'active',
-    created_at timestamptz not null default now(),
-    constraint ck_tag_domain check (domain in ('crowd', 'interest', 'pace', 'budget')),
-    constraint ck_tag_status check (status in ('active', 'disabled'))
-);
-create unique index uk_tag on tag (domain, name);
-create index idx_tag_domain on tag (domain, sort_order);
-
-create table poi_tag (
-    id         bigint generated always as identity primary key,
-    poi_id     bigint      not null,
-    tag_id     bigint      not null,
-    created_at timestamptz not null default now()
-);
-create unique index uk_poi_tag on poi_tag (poi_id, tag_id);
-create index idx_poi_tag_tag on poi_tag (tag_id);
-
--- 推荐理由文案规则（FR-ADM-09 / BR-12：标签组合映射为固定短句）
-create table reason_rule (
-    id         bigint generated always as identity primary key,
-    combo       jsonb        not null,
-    reason_text varchar(64)  not null,
-    priority   integer      not null default 0,
-    status     varchar(16)  not null default 'active',
-    created_at timestamptz  not null default now(),
-    constraint ck_reason_status check (status in ('active', 'disabled'))
-);
-create index idx_reason_active on reason_rule (status, priority desc);
-
--- 待校准 / 异常清单（FR-ADM-05）
-create table content_issue (
-    id          bigint generated always as identity primary key,
-    poi_id      bigint      not null,
-    issue_type  varchar(32) not null,
-    detail      varchar(255),
-    status      varchar(16) not null default 'open',
-    detected_at timestamptz not null default now(),
+CREATE TABLE public.content_issue (
+    id bigint NOT NULL,
+    poi_id bigint NOT NULL,
+    issue_type character varying(32) NOT NULL,
+    detail character varying(255),
+    status character varying(16) DEFAULT 'open'::character varying NOT NULL,
+    detected_at timestamp with time zone DEFAULT now() NOT NULL,
     resolved_by bigint,
-    resolved_at timestamptz,
-    constraint ck_issue_type check (issue_type in (
-        'missing_field', 'duplicate', 'link_broken', 'rating_abnormal', 'unverified')),
-    constraint ck_issue_status check (status in ('open', 'resolved', 'ignored'))
+    resolved_at timestamp with time zone,
+    CONSTRAINT ck_issue_status CHECK (((status)::text = ANY ((ARRAY['open'::character varying, 'resolved'::character varying, 'ignored'::character varying])::text[]))),
+    CONSTRAINT ck_issue_type CHECK (((issue_type)::text = ANY ((ARRAY['missing_field'::character varying, 'duplicate'::character varying, 'link_broken'::character varying, 'rating_abnormal'::character varying, 'unverified'::character varying])::text[])))
 );
-create index idx_issue_open on content_issue (status, issue_type, detected_at desc);
-create index idx_issue_poi on content_issue (poi_id);
-
--- 外链（FR-ADM-13–15）
-create table external_link (
-    id              bigint generated always as identity primary key,
-    poi_id          bigint      not null,
-    platform        varchar(32) not null,
-    url             text        not null,
-    link_type       varchar(16) not null default 'info',
-    status          varchar(16) not null default 'unknown',
-    last_checked_at timestamptz,
-    created_at      timestamptz not null default now(),
-    constraint ck_link_type check (link_type in ('booking', 'ticket', 'info')),
-    constraint ck_link_status check (status in ('valid', 'invalid', 'unknown'))
+ALTER TABLE public.content_issue ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.content_issue_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
 );
-create index idx_link_poi on external_link (poi_id);
-create index idx_link_check on external_link (status, last_checked_at);
-
--- 贴士素材（FR-ADM-10）
-create table tip (
-    id         bigint generated always as identity primary key,
-    title      varchar(128) not null,
-    content    text         not null,
-    image_url  text,
-    status     varchar(16)  not null default 'online',
-    created_at timestamptz  not null default now(),
-    updated_at timestamptz  not null default now(),
-    constraint ck_tip_status check (status in ('online', 'offline'))
+CREATE TABLE public.destination (
+    id bigint NOT NULL,
+    city_code character varying(16) NOT NULL,
+    name character varying(64) NOT NULL,
+    province character varying(32),
+    status character varying(16) DEFAULT 'open'::character varying NOT NULL,
+    is_hot boolean DEFAULT false NOT NULL,
+    sort_order integer DEFAULT 0 NOT NULL,
+    center_lat numeric(9,6),
+    center_lng numeric(9,6),
+    intro text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    cover_url text,
+    CONSTRAINT ck_destination_status CHECK (((status)::text = ANY ((ARRAY['open'::character varying, 'closed'::character varying])::text[])))
 );
-create index idx_tip_status on tip (status);
-
--- 贴士挂载对象
-create table tip_target (
-    id          bigint generated always as identity primary key,
-    tip_id      bigint      not null,
-    target_type varchar(16) not null,
-    target_id   bigint      not null,
-    constraint ck_tip_target_type check (target_type in ('destination', 'poi', 'tag'))
+ALTER TABLE public.destination ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.destination_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
 );
-create unique index uk_tip_target on tip_target (tip_id, target_type, target_id);
-create index idx_tip_target_ref on tip_target (target_type, target_id);
-
--- 贴士触发条件（人群 / 时段 / 地点类型）
-create table tip_trigger (
-    id          bigint generated always as identity primary key,
-    tip_id      bigint      not null,
+CREATE TABLE public.external_link (
+    id bigint NOT NULL,
+    poi_id bigint NOT NULL,
+    platform character varying(32) NOT NULL,
+    url text NOT NULL,
+    link_type character varying(16) DEFAULT 'info'::character varying NOT NULL,
+    status character varying(16) DEFAULT 'unknown'::character varying NOT NULL,
+    last_checked_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_link_status CHECK (((status)::text = ANY ((ARRAY['valid'::character varying, 'invalid'::character varying, 'unknown'::character varying])::text[]))),
+    CONSTRAINT ck_link_type CHECK (((link_type)::text = ANY ((ARRAY['booking'::character varying, 'ticket'::character varying, 'info'::character varying])::text[])))
+);
+ALTER TABLE public.external_link ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.external_link_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+CREATE TABLE public.favorite (
+    id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    target_type character varying(16) NOT NULL,
+    target_id bigint NOT NULL,
+    note character varying(255),
+    category character varying(32),
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_favorite_target CHECK (((target_type)::text = ANY ((ARRAY['poi'::character varying, 'trip'::character varying])::text[])))
+);
+ALTER TABLE public.favorite ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.favorite_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+CREATE TABLE public.guide_import (
+    id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    trip_id bigint,
+    source_type character varying(16) NOT NULL,
+    char_count integer DEFAULT 0 NOT NULL,
+    extracted jsonb DEFAULT '[]'::jsonb NOT NULL,
+    accepted_count smallint DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_guide_source CHECK (((source_type)::text = ANY ((ARRAY['text'::character varying, 'link'::character varying])::text[])))
+);
+COMMENT ON TABLE public.guide_import IS '不落原文（BR-16）；extracted 仅存解析出的点位与出处片段';
+ALTER TABLE public.guide_import ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.guide_import_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+CREATE TABLE public.metric_definition (
+    id bigint NOT NULL,
+    metric_code character varying(64) NOT NULL,
+    name character varying(128) NOT NULL,
+    formula_text text NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+ALTER TABLE public.metric_definition ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.metric_definition_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+CREATE TABLE public.poi (
+    id bigint NOT NULL,
+    destination_id bigint NOT NULL,
+    poi_type character varying(16) NOT NULL,
+    name character varying(128) NOT NULL,
+    address character varying(255),
+    lat numeric(9,6),
+    lng numeric(9,6),
+    open_hours character varying(128),
+    suggested_minutes smallint,
+    avg_cost numeric(10,2),
+    cover_url text,
+    images jsonb DEFAULT '[]'::jsonb NOT NULL,
+    extra jsonb DEFAULT '{}'::jsonb NOT NULL,
+    status character varying(16) DEFAULT 'visible'::character varying NOT NULL,
+    source character varying(16) DEFAULT 'vendor'::character varying NOT NULL,
+    vendor_ref character varying(64),
+    completeness_score smallint DEFAULT 0 NOT NULL,
+    last_synced_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_poi_score CHECK (((completeness_score >= 0) AND (completeness_score <= 100))),
+    CONSTRAINT ck_poi_source CHECK (((source)::text = ANY ((ARRAY['vendor'::character varying, 'manual'::character varying, 'import'::character varying])::text[]))),
+    CONSTRAINT ck_poi_status CHECK (((status)::text = ANY ((ARRAY['visible'::character varying, 'offline'::character varying])::text[]))),
+    CONSTRAINT ck_poi_type CHECK (((poi_type)::text = ANY ((ARRAY['sight'::character varying, 'food'::character varying, 'stay'::character varying])::text[])))
+);
+COMMENT ON TABLE public.poi IS '景点/餐饮/住宿统一表；下架用 status，不物理删除（BR-06）';
+CREATE TABLE public.poi_field_source (
+    id bigint NOT NULL,
+    poi_id bigint NOT NULL,
+    field_name character varying(64) NOT NULL,
+    source_value text,
+    manual_value text,
+    calibrated_by bigint,
+    calibrated_at timestamp with time zone,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+COMMENT ON TABLE public.poi_field_source IS '有 manual_value 即视为已人工校准，同步不得覆盖（BR-05）';
+ALTER TABLE public.poi_field_source ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.poi_field_source_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+ALTER TABLE public.poi ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.poi_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+CREATE TABLE public.poi_tag (
+    id bigint NOT NULL,
+    poi_id bigint NOT NULL,
+    tag_id bigint NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+ALTER TABLE public.poi_tag ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.poi_tag_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+CREATE TABLE public.reason_rule (
+    id bigint NOT NULL,
+    combo jsonb NOT NULL,
+    reason_text character varying(64) NOT NULL,
+    priority integer DEFAULT 0 NOT NULL,
+    status character varying(16) DEFAULT 'active'::character varying NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_reason_status CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'disabled'::character varying])::text[])))
+);
+ALTER TABLE public.reason_rule ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.reason_rule_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+CREATE TABLE public.role_permission (
+    id bigint NOT NULL,
+    role_id bigint NOT NULL,
+    permission_id bigint NOT NULL
+);
+ALTER TABLE public.role_permission ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.role_permission_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+CREATE TABLE public.schema_migrations (
+    version character varying(16) NOT NULL,
+    name character varying(128) NOT NULL,
+    applied_at timestamp with time zone DEFAULT now() NOT NULL
+);
+CREATE TABLE public.sync_batch (
+    id bigint NOT NULL,
+    vendor character varying(32) NOT NULL,
+    started_at timestamp with time zone NOT NULL,
+    finished_at timestamp with time zone,
+    total_count integer DEFAULT 0 NOT NULL,
+    updated_count integer DEFAULT 0 NOT NULL,
+    skipped_count integer DEFAULT 0 NOT NULL,
+    failed_count integer DEFAULT 0 NOT NULL,
+    status character varying(16) DEFAULT 'running'::character varying NOT NULL,
+    CONSTRAINT ck_sync_status CHECK (((status)::text = ANY ((ARRAY['running'::character varying, 'success'::character varying, 'partial'::character varying, 'failed'::character varying])::text[])))
+);
+ALTER TABLE public.sync_batch ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.sync_batch_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+CREATE TABLE public.tag (
+    id bigint NOT NULL,
+    domain character varying(16) NOT NULL,
+    name character varying(32) NOT NULL,
+    sort_order integer DEFAULT 0 NOT NULL,
+    status character varying(16) DEFAULT 'active'::character varying NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_tag_domain CHECK (((domain)::text = ANY ((ARRAY['crowd'::character varying, 'interest'::character varying, 'pace'::character varying, 'budget'::character varying])::text[]))),
+    CONSTRAINT ck_tag_status CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'disabled'::character varying])::text[])))
+);
+ALTER TABLE public.tag ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.tag_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+CREATE TABLE public.tip (
+    id bigint NOT NULL,
+    title character varying(128) NOT NULL,
+    content text NOT NULL,
+    image_url text,
+    status character varying(16) DEFAULT 'online'::character varying NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_tip_status CHECK (((status)::text = ANY ((ARRAY['online'::character varying, 'offline'::character varying])::text[])))
+);
+CREATE TABLE public.tip_dismissal (
+    id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    trip_id bigint NOT NULL,
+    tip_id bigint NOT NULL,
+    dismissed_date date NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+ALTER TABLE public.tip_dismissal ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.tip_dismissal_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+ALTER TABLE public.tip ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.tip_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+CREATE TABLE public.tip_target (
+    id bigint NOT NULL,
+    tip_id bigint NOT NULL,
+    target_type character varying(16) NOT NULL,
+    target_id bigint NOT NULL,
+    CONSTRAINT ck_tip_target_type CHECK (((target_type)::text = ANY ((ARRAY['destination'::character varying, 'poi'::character varying, 'tag'::character varying])::text[])))
+);
+ALTER TABLE public.tip_target ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.tip_target_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+CREATE TABLE public.tip_trigger (
+    id bigint NOT NULL,
+    tip_id bigint NOT NULL,
     crowd_tag_id bigint,
-    time_slot   varchar(16) not null default 'any',
-    poi_type    varchar(16),
-    priority    integer     not null default 0,
-    constraint ck_trigger_slot
-        check (time_slot in ('any', 'morning', 'afternoon', 'evening')),
-    constraint ck_trigger_poi_type
-        check (poi_type is null or poi_type in ('sight', 'food', 'stay'))
+    time_slot character varying(16) DEFAULT 'any'::character varying NOT NULL,
+    poi_type character varying(16),
+    priority integer DEFAULT 0 NOT NULL,
+    CONSTRAINT ck_trigger_poi_type CHECK (((poi_type IS NULL) OR ((poi_type)::text = ANY ((ARRAY['sight'::character varying, 'food'::character varying, 'stay'::character varying])::text[])))),
+    CONSTRAINT ck_trigger_slot CHECK (((time_slot)::text = ANY ((ARRAY['any'::character varying, 'morning'::character varying, 'afternoon'::character varying, 'evening'::character varying])::text[])))
 );
-create index idx_trigger_tip on tip_trigger (tip_id);
-
--- 三方同步批次（支撑“内容供给健康度”）
-create table sync_batch (
-    id            bigint generated always as identity primary key,
-    vendor        varchar(32) not null,
-    started_at    timestamptz not null,
-    finished_at   timestamptz,
-    total_count   integer     not null default 0,
-    updated_count integer     not null default 0,
-    skipped_count integer     not null default 0,
-    failed_count  integer     not null default 0,
-    status        varchar(16) not null default 'running',
-    constraint ck_sync_status check (status in ('running', 'success', 'partial', 'failed'))
+ALTER TABLE public.tip_trigger ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.tip_trigger_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
 );
-create index idx_sync_vendor on sync_batch (vendor, started_at desc);
-
--- ---------------------------------------------------------------------
--- D5 运营治理（M18–M20）
--- ---------------------------------------------------------------------
-
-create table admin_user (
-    id            bigint generated always as identity primary key,
-    username      varchar(64) not null,
-    password_hash varchar(255) not null,
-    display_name  varchar(64) not null,
-    status        varchar(16) not null default 'active',
-    last_login_at timestamptz,
-    created_at    timestamptz not null default now(),
-    constraint ck_admin_status check (status in ('active', 'disabled'))
+CREATE TABLE public.trip (
+    id bigint NOT NULL,
+    owner_id bigint NOT NULL,
+    title character varying(128) NOT NULL,
+    status character varying(16) DEFAULT 'draft'::character varying NOT NULL,
+    input_source character varying(16) DEFAULT 'form'::character varying NOT NULL,
+    start_date date NOT NULL,
+    end_date date NOT NULL,
+    day_count smallint NOT NULL,
+    city_count smallint DEFAULT 1 NOT NULL,
+    travelers jsonb DEFAULT '{}'::jsonb NOT NULL,
+    budget_amount numeric(10,2) NOT NULL,
+    budget_is_estimated boolean DEFAULT false NOT NULL,
+    condition_snapshot jsonb DEFAULT '{}'::jsonb NOT NULL,
+    constraint_report jsonb DEFAULT '{}'::jsonb NOT NULL,
+    saved_at timestamp with time zone,
+    archived_at timestamp with time zone,
+    deleted_at timestamp with time zone,
+    purge_after timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_trip_budget CHECK ((budget_amount >= (0)::numeric)),
+    CONSTRAINT ck_trip_date CHECK ((end_date >= start_date)),
+    CONSTRAINT ck_trip_input_source CHECK (((input_source)::text = ANY ((ARRAY['form'::character varying, 'chat'::character varying, 'import'::character varying])::text[]))),
+    CONSTRAINT ck_trip_status CHECK (((status)::text = ANY ((ARRAY['draft'::character varying, 'confirmed'::character varying, 'archived'::character varying, 'deleted'::character varying])::text[])))
 );
-create unique index uk_admin_username on admin_user (username);
-
-create table admin_role (
-    id          bigint generated always as identity primary key,
-    code        varchar(32) not null,
-    name        varchar(64) not null,
-    description varchar(255),
-    created_at  timestamptz not null default now()
+COMMENT ON TABLE public.trip IS '一次出行的方案；condition_snapshot 存条件对象，constraint_report 存约束满足报告';
+CREATE TABLE public.trip_change_log (
+    id bigint NOT NULL,
+    trip_id bigint NOT NULL,
+    actor_id bigint NOT NULL,
+    actor_role character varying(16) NOT NULL,
+    change_type character varying(32) NOT NULL,
+    target_node_id bigint,
+    source character varying(16) DEFAULT 'manual'::character varying NOT NULL,
+    before_data jsonb,
+    after_data jsonb,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_change_source CHECK (((source)::text = ANY ((ARRAY['manual'::character varying, 'assistant'::character varying])::text[]))),
+    CONSTRAINT ck_change_type CHECK (((change_type)::text = ANY ((ARRAY['node_add'::character varying, 'node_remove'::character varying, 'node_replace'::character varying, 'node_move'::character varying, 'node_time'::character varying, 'condition_change'::character varying, 'member_change'::character varying, 'owner_transfer'::character varying, 'archive'::character varying, 'ai_proposal'::character varying])::text[])))
 );
-create unique index uk_admin_role_code on admin_role (code);
-
-create table admin_permission (
-    id     bigint generated always as identity primary key,
-    code   varchar(64) not null,
-    name   varchar(64) not null,
-    module varchar(32) not null
+ALTER TABLE public.trip_change_log ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.trip_change_log_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
 );
-create unique index uk_permission_code on admin_permission (code);
-
-create table admin_user_role (
-    id            bigint generated always as identity primary key,
-    admin_user_id bigint not null,
-    role_id       bigint not null
+CREATE TABLE public.trip_checklist_item (
+    id bigint NOT NULL,
+    trip_id bigint NOT NULL,
+    category character varying(16) NOT NULL,
+    title character varying(128) NOT NULL,
+    note text,
+    sort_order integer DEFAULT 0 NOT NULL,
+    checked_by bigint,
+    checked_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_checklist_category CHECK (((category)::text = ANY ((ARRAY['doc'::character varying, 'booking'::character varying, 'transport'::character varying, 'clothing'::character varying, 'gear'::character varying, 'other'::character varying])::text[])))
 );
-create unique index uk_admin_user_role on admin_user_role (admin_user_id, role_id);
-
-create table role_permission (
-    id            bigint generated always as identity primary key,
-    role_id       bigint not null,
-    permission_id bigint not null
+ALTER TABLE public.trip_checklist_item ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.trip_checklist_item_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
 );
-create unique index uk_role_permission on role_permission (role_id, permission_id);
-
--- 操作日志（BR-19：只记后台操作与越权，不承载业务变更；留存 180 天）
-create table audit_log (
-    id          bigint generated always as identity primary key,
-    actor_id    bigint,
-    actor_type  varchar(16) not null,
-    action      varchar(64) not null,
-    target_type varchar(32),
-    target_id   bigint,
-    detail      jsonb       not null default '{}'::jsonb,
-    result      varchar(16) not null default 'success',
-    ip          varchar(64),
-    created_at  timestamptz not null default now(),
-    constraint ck_audit_actor check (actor_type in ('admin', 'user', 'system')),
-    constraint ck_audit_result check (result in ('success', 'fail'))
+CREATE TABLE public.trip_city_segment (
+    id bigint NOT NULL,
+    trip_id bigint NOT NULL,
+    city_code character varying(16) NOT NULL,
+    city_name character varying(64) NOT NULL,
+    seq smallint NOT NULL,
+    start_date date NOT NULL,
+    end_date date NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_segment_date CHECK ((end_date >= start_date))
 );
-create index idx_audit_created on audit_log (created_at desc);
-create index idx_audit_actor on audit_log (actor_id, created_at desc);
-create index idx_audit_target on audit_log (target_type, target_id);
-
--- 埋点事件
-create table analytics_event (
-    id          bigint generated always as identity primary key,
-    event_name  varchar(64) not null,
-    user_id     bigint,
-    trip_id     bigint,
-    props       jsonb       not null default '{}'::jsonb,
-    occurred_at timestamptz not null,
-    created_at  timestamptz not null default now()
+ALTER TABLE public.trip_city_segment ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.trip_city_segment_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
 );
-create index idx_event_name_time on analytics_event (event_name, occurred_at desc);
-create index idx_event_user_time on analytics_event (user_id, occurred_at desc);
-
--- 指标口径（FR-ADM-26）
-create table metric_definition (
-    id           bigint generated always as identity primary key,
-    metric_code  varchar(64) not null,
-    name         varchar(128) not null,
-    formula_text text        not null,
-    updated_at   timestamptz not null default now()
+CREATE TABLE public.trip_day (
+    id bigint NOT NULL,
+    trip_id bigint NOT NULL,
+    day_index smallint NOT NULL,
+    trip_date date NOT NULL,
+    city_segment_id bigint NOT NULL,
+    city_label character varying(64) NOT NULL,
+    day_cost numeric(10,2) DEFAULT 0 NOT NULL,
+    note character varying(255),
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_trip_day_index CHECK ((day_index >= 1))
 );
-create unique index uk_metric_code on metric_definition (metric_code);
+ALTER TABLE public.trip_day ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.trip_day_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+ALTER TABLE public.trip ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.trip_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+CREATE TABLE public.trip_invitation (
+    id bigint NOT NULL,
+    trip_id bigint NOT NULL,
+    code character varying(16) NOT NULL,
+    created_by bigint NOT NULL,
+    max_members smallint DEFAULT 6 NOT NULL,
+    used_count smallint DEFAULT 0 NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    status character varying(16) DEFAULT 'active'::character varying NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_invitation_status CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'expired'::character varying, 'revoked'::character varying])::text[])))
+);
+ALTER TABLE public.trip_invitation ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.trip_invitation_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+CREATE TABLE public.trip_member (
+    id bigint NOT NULL,
+    trip_id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    role character varying(16) DEFAULT 'member'::character varying NOT NULL,
+    joined_at timestamp with time zone DEFAULT now() NOT NULL,
+    removed_at timestamp with time zone,
+    CONSTRAINT ck_member_role CHECK (((role)::text = ANY ((ARRAY['owner'::character varying, 'member'::character varying])::text[])))
+);
+ALTER TABLE public.trip_member ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.trip_member_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+CREATE TABLE public.trip_node (
+    id bigint NOT NULL,
+    trip_id bigint NOT NULL,
+    trip_day_id bigint NOT NULL,
+    seq smallint NOT NULL,
+    node_type character varying(16) NOT NULL,
+    poi_id bigint,
+    name character varying(128) NOT NULL,
+    start_time time without time zone,
+    end_time time without time zone,
+    duration_minutes smallint,
+    cost_amount numeric(10,2) DEFAULT 0 NOT NULL,
+    transport_mode character varying(16),
+    transport_minutes smallint,
+    time_confidence character varying(16) DEFAULT 'estimate'::character varying NOT NULL,
+    reason_text character varying(255),
+    source_type character varying(16) DEFAULT 'system'::character varying NOT NULL,
+    is_pending_info boolean DEFAULT false NOT NULL,
+    remark character varying(255),
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_node_confidence CHECK (((time_confidence)::text = ANY ((ARRAY['verified'::character varying, 'estimate'::character varying])::text[]))),
+    CONSTRAINT ck_node_cost CHECK ((cost_amount >= (0)::numeric)),
+    CONSTRAINT ck_node_source CHECK (((source_type)::text = ANY ((ARRAY['system'::character varying, 'guide'::character varying, 'manual'::character varying, 'favorite'::character varying])::text[]))),
+    CONSTRAINT ck_node_type CHECK (((node_type)::text = ANY ((ARRAY['sight'::character varying, 'food'::character varying, 'stay'::character varying, 'transport'::character varying])::text[])))
+);
+COMMENT ON TABLE public.trip_node IS '时间轴节点；is_pending_info 用于攻略导入的“待补全”占位';
+ALTER TABLE public.trip_node ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.trip_node_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+CREATE TABLE public.trip_proposal (
+    id bigint NOT NULL,
+    trip_id bigint NOT NULL,
+    initiator_id bigint NOT NULL,
+    instruction_text character varying(500) NOT NULL,
+    changes jsonb DEFAULT '[]'::jsonb NOT NULL,
+    impact jsonb DEFAULT '{}'::jsonb NOT NULL,
+    status character varying(16) DEFAULT 'pending'::character varying NOT NULL,
+    applied_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_proposal_status CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'applied'::character varying, 'rejected'::character varying, 'expired'::character varying])::text[])))
+);
+ALTER TABLE public.trip_proposal ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.trip_proposal_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+CREATE TABLE public.user_preference (
+    id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    kind character varying(32) NOT NULL,
+    payload jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_user_preference_kind CHECK (((kind)::text = ANY (ARRAY[('pref_tags'::character varying)::text, ('traveler_template'::character varying)::text])))
+);
+ALTER TABLE public.user_preference ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.user_preference_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+CREATE TABLE public.verification_code (
+    id bigint NOT NULL,
+    phone_hash character(64) NOT NULL,
+    code character varying(8) NOT NULL,
+    scene character varying(16) DEFAULT 'login'::character varying NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    used_at timestamp with time zone,
+    attempts smallint DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_verification_scene CHECK (((scene)::text = ANY ((ARRAY['login'::character varying, 'rebind'::character varying, 'deactivate'::character varying])::text[])))
+);
+ALTER TABLE public.verification_code ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.verification_code_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+ALTER TABLE ONLY public.admin_permission
+    ADD CONSTRAINT admin_permission_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.admin_role
+    ADD CONSTRAINT admin_role_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.admin_user
+    ADD CONSTRAINT admin_user_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.admin_user_role
+    ADD CONSTRAINT admin_user_role_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.analytics_event
+    ADD CONSTRAINT analytics_event_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.app_user
+    ADD CONSTRAINT app_user_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.audit_log
+    ADD CONSTRAINT audit_log_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.chat_session
+    ADD CONSTRAINT chat_session_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.content_issue
+    ADD CONSTRAINT content_issue_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.destination
+    ADD CONSTRAINT destination_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.external_link
+    ADD CONSTRAINT external_link_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.favorite
+    ADD CONSTRAINT favorite_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.guide_import
+    ADD CONSTRAINT guide_import_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.metric_definition
+    ADD CONSTRAINT metric_definition_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.poi_field_source
+    ADD CONSTRAINT poi_field_source_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.poi
+    ADD CONSTRAINT poi_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.poi_tag
+    ADD CONSTRAINT poi_tag_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.reason_rule
+    ADD CONSTRAINT reason_rule_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.role_permission
+    ADD CONSTRAINT role_permission_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.schema_migrations
+    ADD CONSTRAINT schema_migrations_pkey PRIMARY KEY (version);
+ALTER TABLE ONLY public.sync_batch
+    ADD CONSTRAINT sync_batch_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.tag
+    ADD CONSTRAINT tag_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.tip_dismissal
+    ADD CONSTRAINT tip_dismissal_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.tip
+    ADD CONSTRAINT tip_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.tip_target
+    ADD CONSTRAINT tip_target_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.tip_trigger
+    ADD CONSTRAINT tip_trigger_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.trip_change_log
+    ADD CONSTRAINT trip_change_log_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.trip_checklist_item
+    ADD CONSTRAINT trip_checklist_item_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.trip_city_segment
+    ADD CONSTRAINT trip_city_segment_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.trip_day
+    ADD CONSTRAINT trip_day_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.trip_invitation
+    ADD CONSTRAINT trip_invitation_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.trip_member
+    ADD CONSTRAINT trip_member_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.trip_node
+    ADD CONSTRAINT trip_node_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.trip
+    ADD CONSTRAINT trip_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.trip_proposal
+    ADD CONSTRAINT trip_proposal_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.user_preference
+    ADD CONSTRAINT user_preference_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.verification_code
+    ADD CONSTRAINT verification_code_pkey PRIMARY KEY (id);
+CREATE INDEX idx_app_user_status ON public.app_user USING btree (status, created_at DESC);
+CREATE INDEX idx_audit_actor ON public.audit_log USING btree (actor_id, created_at DESC);
+CREATE INDEX idx_audit_created ON public.audit_log USING btree (created_at DESC);
+CREATE INDEX idx_audit_target ON public.audit_log USING btree (target_type, target_id);
+CREATE INDEX idx_change_trip ON public.trip_change_log USING btree (trip_id, created_at DESC);
+CREATE INDEX idx_chat_user ON public.chat_session USING btree (user_id, created_at DESC);
+CREATE INDEX idx_checklist_trip ON public.trip_checklist_item USING btree (trip_id, sort_order);
+CREATE INDEX idx_destination_hot ON public.destination USING btree (status, is_hot, sort_order);
+CREATE INDEX idx_event_name_time ON public.analytics_event USING btree (event_name, occurred_at DESC);
+CREATE INDEX idx_event_user_time ON public.analytics_event USING btree (user_id, occurred_at DESC);
+CREATE INDEX idx_favorite_user ON public.favorite USING btree (user_id, created_at DESC);
+CREATE INDEX idx_field_calibrated ON public.poi_field_source USING btree (field_name) WHERE (manual_value IS NOT NULL);
+CREATE INDEX idx_guide_user ON public.guide_import USING btree (user_id, created_at DESC);
+CREATE INDEX idx_invitation_trip ON public.trip_invitation USING btree (trip_id, status);
+CREATE INDEX idx_issue_open ON public.content_issue USING btree (status, issue_type, detected_at DESC);
+CREATE INDEX idx_issue_poi ON public.content_issue USING btree (poi_id);
+CREATE INDEX idx_link_check ON public.external_link USING btree (status, last_checked_at);
+CREATE INDEX idx_link_poi ON public.external_link USING btree (poi_id);
+CREATE INDEX idx_member_user ON public.trip_member USING btree (user_id, joined_at DESC);
+CREATE INDEX idx_node_poi ON public.trip_node USING btree (poi_id) WHERE (poi_id IS NOT NULL);
+CREATE INDEX idx_node_trip ON public.trip_node USING btree (trip_id, trip_day_id, seq);
+CREATE INDEX idx_poi_city_type ON public.poi USING btree (destination_id, poi_type, status);
+CREATE INDEX idx_poi_name_trgm ON public.poi USING gin (name public.gin_trgm_ops);
+CREATE INDEX idx_poi_tag_tag ON public.poi_tag USING btree (tag_id);
+CREATE INDEX idx_proposal_trip ON public.trip_proposal USING btree (trip_id, status);
+CREATE INDEX idx_reason_active ON public.reason_rule USING btree (status, priority DESC);
+CREATE INDEX idx_segment_trip ON public.trip_city_segment USING btree (trip_id);
+CREATE INDEX idx_sync_vendor ON public.sync_batch USING btree (vendor, started_at DESC);
+CREATE INDEX idx_tag_domain ON public.tag USING btree (domain, sort_order);
+CREATE INDEX idx_tip_status ON public.tip USING btree (status);
+CREATE INDEX idx_tip_target_ref ON public.tip_target USING btree (target_type, target_id);
+CREATE INDEX idx_trigger_tip ON public.tip_trigger USING btree (tip_id);
+CREATE INDEX idx_trip_day_date ON public.trip_day USING btree (trip_id, trip_date);
+CREATE INDEX idx_trip_owner ON public.trip USING btree (owner_id, status, start_date DESC);
+CREATE INDEX idx_trip_purge ON public.trip USING btree (purge_after) WHERE (deleted_at IS NOT NULL);
+CREATE INDEX idx_verification_phone ON public.verification_code USING btree (phone_hash, created_at DESC);
+CREATE UNIQUE INDEX uk_admin_role_code ON public.admin_role USING btree (code);
+CREATE UNIQUE INDEX uk_admin_user_role ON public.admin_user_role USING btree (admin_user_id, role_id);
+CREATE UNIQUE INDEX uk_admin_username ON public.admin_user USING btree (username);
+CREATE UNIQUE INDEX uk_app_user_phone_hash ON public.app_user USING btree (phone_hash) WHERE (phone_hash IS NOT NULL);
+CREATE UNIQUE INDEX uk_app_user_wechat ON public.app_user USING btree (wechat_openid) WHERE (wechat_openid IS NOT NULL);
+CREATE UNIQUE INDEX uk_checklist_trip_title ON public.trip_checklist_item USING btree (trip_id, title);
+CREATE UNIQUE INDEX uk_destination_code ON public.destination USING btree (city_code);
+CREATE UNIQUE INDEX uk_favorite ON public.favorite USING btree (user_id, target_type, target_id);
+CREATE UNIQUE INDEX uk_field_source ON public.poi_field_source USING btree (poi_id, field_name);
+CREATE UNIQUE INDEX uk_invitation_code ON public.trip_invitation USING btree (code) WHERE ((status)::text = 'active'::text);
+CREATE UNIQUE INDEX uk_member ON public.trip_member USING btree (trip_id, user_id);
+CREATE UNIQUE INDEX uk_metric_code ON public.metric_definition USING btree (metric_code);
+CREATE UNIQUE INDEX uk_permission_code ON public.admin_permission USING btree (code);
+CREATE UNIQUE INDEX uk_poi_tag ON public.poi_tag USING btree (poi_id, tag_id);
+CREATE UNIQUE INDEX uk_poi_vendor_ref ON public.poi USING btree (vendor_ref) WHERE (vendor_ref IS NOT NULL);
+CREATE UNIQUE INDEX uk_role_permission ON public.role_permission USING btree (role_id, permission_id);
+CREATE UNIQUE INDEX uk_segment_seq ON public.trip_city_segment USING btree (trip_id, seq);
+CREATE UNIQUE INDEX uk_tag ON public.tag USING btree (domain, name);
+CREATE UNIQUE INDEX uk_tip_dismissal ON public.tip_dismissal USING btree (user_id, trip_id, tip_id, dismissed_date);
+CREATE UNIQUE INDEX uk_tip_target ON public.tip_target USING btree (tip_id, target_type, target_id);
+CREATE UNIQUE INDEX uk_trip_day ON public.trip_day USING btree (trip_id, day_index);
+CREATE UNIQUE INDEX uk_user_preference ON public.user_preference USING btree (user_id, kind);
+\unrestrict iCgqYiYnrdOfbGe7tfvXqxXih5S4nwDgiBGOJaC7uHRtaBuvP2cXdivvUeHxRdw

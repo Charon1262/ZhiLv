@@ -19,7 +19,8 @@ export class FavoriteRepository {
       `select f.id, f.target_type, f.target_id, f.note, f.category, f.created_at,
               case when f.target_type = 'poi' then p.name else t.title end as title,
               case when f.target_type = 'poi' then d.name else t.start_date::text end as subtitle,
-              case when f.target_type = 'poi' then p.cover_url else null end as cover_url
+              case when f.target_type = 'poi' then p.cover_url else null end as cover_url,
+              case when f.target_type = 'poi' then p.poi_type else null end as poi_type
          from favorite f
          left join poi p on f.target_type = 'poi' and p.id = f.target_id
          left join destination d on d.id = p.destination_id
@@ -39,6 +40,7 @@ export class FavoriteRepository {
       title: string | null;
       subtitle: string | null;
       cover_url: string | null;
+      poi_type: string | null;
     }>).map((row) => ({
       id: Number(row.id),
       targetType: row.target_type,
@@ -49,6 +51,7 @@ export class FavoriteRepository {
       title: row.title ?? '内容已下架',
       subtitle: row.subtitle,
       coverUrl: row.cover_url,
+      poiType: row.poi_type,
     }));
   }
 

@@ -1,0 +1,37 @@
+# =====================================================================
+# 知旅 · API / Worker 镜像
+# 构建上下文必须是仓库根目录（需要 pnpm workspace 与 contracts 包）：
+#   docker build -f infra/docker/Dockerfile.api -t zhilv-api .
+# =====================================================================
+FROM node:20-alpine
+
+RUN corepack enable
+
+WORKDIR /app
+
+# 先只复制清单，让依赖层能被缓存
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.base.json ./
+COPY packages/contracts/package.json packages/contracts/
+COPY packages/ui/package.json packages/ui/
+COPY packages/api-client/package.json packages/api-client/
+COPY apps/server/package.json apps/server/
+COPY apps/web/package.json apps/web/
+COPY apps/admin/package.json apps/admin/
+
+# 只装 API 需要的依赖（含其 workspace 依赖），不装前端那套
+RUN pnpm install --frozen-lockfile --filter @zhilv/server...
+
+COPY packages/contracts packages/contracts
+COPY apps/server apps/server
+
+# contracts 是 workspace 依赖，必须先构建
+RUN pnpm --filter @zhilv/contracts build \
+ && pnpm --filter @zhilv/server build
+
+ENV NODE_ENV=production
+ENV PORT=3000
+
+EXPOSE 3000
+
+# API 与 worker 共用这个镜像，worker 用 command 覆盖启动入口
+CMD ["node", "apps/server/dist/main.js"]

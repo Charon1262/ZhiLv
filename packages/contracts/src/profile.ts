@@ -8,7 +8,17 @@ import { codeSchema, phoneSchema } from './auth';
 export const updateProfileSchema = z
   .object({
     nickname: z.string().trim().min(1, '昵称不能为空').max(20, '昵称最多 20 个字').optional(),
-    avatarUrl: z.string().trim().url('头像地址不是合法 URL').max(500).nullable().optional(),
+    // 头像可能是对象存储的相对路径（由服务端 /api/v1/avatars/** 中转），因此同时接受绝对 URL
+    avatarUrl: z
+      .string()
+      .trim()
+      .max(500)
+      .refine(
+        (value) => value.startsWith('/') || /^https?:\/\//.test(value),
+        '头像地址必须是绝对 URL 或以 / 开头的路径',
+      )
+      .nullable()
+      .optional(),
   })
   .refine((value) => value.nickname !== undefined || value.avatarUrl !== undefined, {
     message: '至少修改一项',

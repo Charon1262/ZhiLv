@@ -7,8 +7,8 @@ import type { Condition } from '@zhilv/contracts';
 import { AppModule } from './app.module';
 import { ProfileService } from './modules/identity/profile/profile.service';
 import { TripService } from './modules/planning/trip.service';
-import { EXPORT_JOB, TRIP_GENERATE_JOB } from './shared/queue/queue.module';
-import { ExportService } from './modules/export/export.service';
+import { TRIP_GENERATE_JOB } from './shared/queue/queue.module';
+import { AnalyticsService } from './shared/analytics/analytics.module';
 
 /**
  * worker 进程：与 api 分开部署（docs/design/02.整体架构设计.md §2.4）。
@@ -20,6 +20,7 @@ interface TripGeneratePayload {
   taskId: number;
   ownerId: number;
   condition: Condition;
+  source: 'form' | 'chat' | 'import';
 }
 
 function parseRedisUrl(raw: string) {
@@ -40,7 +41,7 @@ async function bootstrap(): Promise<void> {
   });
   const config = app.get(ConfigService);
   const tripService = app.get(TripService, { strict: false });
-  const exportService = app.get(ExportService, { strict: false });
+  const analytics = app.get(AnalyticsService, { strict: false });
   // BullMQ 要求 maxRetriesPerRequest = null 的独立连接
   const connection = { ...parseRedisUrl(config.getOrThrow<string>('REDIS_URL')), maxRetriesPerRequest: null };
 
@@ -51,14 +52,15 @@ async function bootstrap(): Promise<void> {
       switch (job.name) {
         case TRIP_GENERATE_JOB: {
           const payload = job.data as TripGeneratePayload;
-          await tripService.runGeneration(payload.taskId, payload.ownerId, payload.condition);
+          await tripService.runGeneration(
+            payload.taskId,
+            payload.ownerId,
+            payload.condition,
+            payload.source,
+          );
           return { taskId: payload.taskId };
         }
-        case EXPORT_JOB: {
-          const payload = job.data as { taskId: number; tripId: number; userId: number };
-          await exportService.runExport(payload.taskId, payload.tripId, payload.userId);
-          return { taskId: payload.taskId };
-        }
+
         case 'ping':
           return { pong: true, at: new Date().toISOString() };
         default:

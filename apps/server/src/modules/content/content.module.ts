@@ -3,6 +3,16 @@ import { TravelModule } from '../travel/travel.module';
 import { BrowseController } from './browse.controller';
 import { BrowseRepository } from './browse.repository';
 import { BrowseService } from './browse.service';
+import { AdminContentController } from './admin-content.controller';
+import { AdminTagController } from './admin-tag.controller';
+import { AdminTagService } from './admin-tag.service';
+import { AdminContentExtrasService } from './admin-content-extras.service';
+import { AdminLinkController, AdminTipController } from './admin-content-extras.controller';
+import { AdminContentRepository } from './admin-content.repository';
+import { AdminContentService } from './admin-content.service';
+import { AdminImportService } from './admin-import.service';
+import { CoordinateService } from './coordinate.service';
+import { EnrichService } from './enrich.service';
 import { ContentRepository } from './content.repository';
 import { ContentService } from './content.service';
 
@@ -12,8 +22,8 @@ import { ContentService } from './content.service';
  */
 @Module({
   imports: [TravelModule],
-  controllers: [BrowseController],
-  providers: [ContentRepository, ContentService, BrowseRepository, BrowseService],
+  controllers: [BrowseController, AdminContentController, AdminTipController, AdminLinkController, AdminTagController],
+  providers: [ContentRepository, ContentService, BrowseRepository, BrowseService, AdminContentRepository, AdminContentService, AdminContentExtrasService, AdminTagService, AdminImportService, CoordinateService, EnrichService],
   exports: [ContentService],
 })
 export class ContentModule {}

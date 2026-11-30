@@ -205,3 +205,37 @@ select t.id, 'poi', p.id
    select 1 from tip_target x
     where x.tip_id = t.id and x.target_type = 'poi' and x.target_id = p.id
  );
+-- ============ 城市封面（静态资源在 apps/web/public/covers）============
+update destination set cover_url = case city_code
+    when 'shanghai' then '/covers/shanghai.jpg'
+    when 'suzhou'   then '/covers/suzhou.jpg'
+    when 'hangzhou' then '/covers/hangzhou.jpg'
+    when 'nanjing'  then '/covers/nanjing.jpg'
+    else cover_url
+  end
+ where city_code in ('shanghai', 'suzhou', 'hangzhou', 'nanjing');
+
+-- ============ 景点封面（静态资源在 apps/web/public/poi）============
+update poi set cover_url='/poi/1.jpg' where id=1;
+update poi set cover_url='/poi/2.jpg' where id=2;
+update poi set cover_url='/poi/3.jpg' where id=3;
+update poi set cover_url='/poi/4.jpg' where id=4;
+update poi set cover_url='/poi/5.jpg' where id=5;
+update poi set cover_url='/poi/7.jpg' where id=7;
+update poi set cover_url='/poi/10.jpg' where id=10;
+update poi set cover_url='/poi/11.jpg' where id=11;
+update poi set cover_url='/poi/13.jpg' where id=13;
+update poi set cover_url='/poi/14.jpg' where id=14;
+update poi set cover_url='/poi/15.jpg' where id=15;
+update poi set cover_url='/poi/16.jpg' where id=16;
+update poi set cover_url='/poi/21.jpg' where id=21;
+update poi set cover_url='/poi/22.jpg' where id=22;
+update poi set cover_url='/poi/23.jpg' where id=23;
+update poi set cover_url='/poi/24.jpg' where id=24;
+update poi set cover_url='/poi/29.jpg' where id=29;
+update poi set cover_url='/poi/30.jpg' where id=30;
+update poi set cover_url='/poi/31.jpg' where id=31;
+update poi set cover_url='/poi/32.jpg' where id=32;
+update poi set cover_url='/poi/37.jpg' where id=37;
+update poi set cover_url='/poi/38.jpg' where id=38;
+update poi set cover_url='/poi/39.jpg' where id=39;

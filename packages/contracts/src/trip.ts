@@ -131,3 +131,13 @@ export interface TripChangeEntry {
   after: Record<string, unknown> | null;
   createdAt: string;
 }
+/** 最近删除的行程（可恢复期内） */
+export interface DeletedTripEntry {
+  id: number;
+  title: string;
+  startDate: string;
+  dayCount: number;
+  deletedAt: string;
+  /** 距离彻底清除还剩几天 */
+  daysLeft: number;
+}

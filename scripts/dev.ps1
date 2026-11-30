@@ -21,25 +21,70 @@ $pidFile = Join-Path $logDir "pids.json"
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 
 $apps = @(
-    @{ name = "api";    port = 3000; filter = @("--filter", "@zhilv/server", "dev");         url = "http://localhost:3000/api/v1/health" },
-    @{ name = "worker"; port = 0;    filter = @("--filter", "@zhilv/server", "dev:worker"); url = "(队列进程)" },
-    @{ name = "web";    port = 5173; filter = @("--filter", "@zhilv/web", "dev");           url = "http://localhost:5173/" },
-    @{ name = "admin";  port = 5174; filter = @("--filter", "@zhilv/admin", "dev");         url = "http://localhost:5174/" }
+    @{ name = "api";    port = 3000; filter = @("--filter", "@zhilv/server", "dev");         url = "http://localhost:3000/api/v1/health"; health = $true },
+    @{ name = "worker"; port = 0;    filter = @("--filter", "@zhilv/server", "dev:worker"); url = "(队列进程)"; health = $false },
+    @{ name = "web";    port = 5173; filter = @("--filter", "@zhilv/web", "dev");           url = "http://localhost:5173/"; health = $false },
+    @{ name = "admin";  port = 5174; filter = @("--filter", "@zhilv/admin", "dev");         url = "http://localhost:5174/"; health = $false }
 )
 
-function Test-Port([int]$port) {
+function Test-Port([int]$port, [int]$attempts = 1) {
     if ($port -le 0) { return $false }
-    foreach ($text in @("127.0.0.1", "::1")) {
-        $address = [System.Net.IPAddress]::Parse($text)
-        $client = New-Object Net.Sockets.TcpClient($address.AddressFamily)
-        try {
-            if ($client.ConnectAsync($address, $port).Wait(600)) { $client.Close(); return $true }
-        } catch {
-        } finally {
-            $client.Close()
+    for ($i = 0; $i -lt $attempts; $i += 1) {
+        foreach ($text in @("127.0.0.1", "::1")) {
+            $address = [System.Net.IPAddress]::Parse($text)
+            $client = New-Object Net.Sockets.TcpClient($address.AddressFamily)
+            try {
+                if ($client.ConnectAsync($address, $port).Wait(600)) { $client.Close(); return $true }
+            } catch {
+            } finally {
+                $client.Close()
+            }
         }
+        if ($i -lt $attempts - 1) { Start-Sleep -Milliseconds 500 }
     }
     return $false
+}
+
+# 端口对应的监听进程；nest --watch 会派生子进程，PID 文件里的父进程可能早已被替换，
+# 所以停止时要按端口找真正的占用者。
+function Get-PortOwner([int]$port) {
+    if ($port -le 0) { return @() }
+    return @(Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue |
+        Select-Object -ExpandProperty OwningProcess -Unique |
+        Where-Object { $_ -gt 0 })
+}
+
+# 直接探服务本身而不只是端口：watch 重启时端口可能还通、但旧进程已不再响应。
+# 不用 Invoke-WebRequest —— PowerShell 里单次调用约 2 秒，超时阈值等于自己跟自己打架。
+function Test-Endpoint([string]$url) {
+    if (-not $url) { return $false }
+    $client = $null
+    try {
+        $uri = [uri]$url
+        $client = New-Object Net.Sockets.TcpClient
+        if (-not $client.ConnectAsync($uri.Host, $uri.Port).Wait(1200)) { return $false }
+
+        $stream = $client.GetStream()
+        $stream.ReadTimeout = 1500
+        $request = "GET $($uri.PathAndQuery) HTTP/1.0`r`nHost: $($uri.Host)`r`nConnection: close`r`n`r`n"
+        $bytes = [Text.Encoding]::ASCII.GetBytes($request)
+        $stream.Write($bytes, 0, $bytes.Length)
+        $stream.Flush()
+
+        $reader = New-Object IO.StreamReader($stream)
+        $statusLine = $reader.ReadLine()
+        return ($statusLine -match '\s2\d\d\s')
+    } catch {
+        return $false
+    } finally {
+        if ($client) { $client.Close() }
+    }
+}
+
+# 查本仓库启动的 server 进程（含 nest --watch 的子进程）
+function Get-ServerProcess {
+    return Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -like "*zhilv*server*" -or $_.CommandLine -like "*nest start*" }
 }
 
 function Get-WorkerProcess {
@@ -51,9 +96,18 @@ function Show-Status {
     Write-Host "应用进程" -ForegroundColor Cyan
     foreach ($app in $apps) {
         if ($app.port -gt 0) {
+            # 先探健康接口：端口通但服务没起来时，旧实现会误报「运行中」
+            $healthy = if ($app.health) { Test-Endpoint $app.url } else { Test-Port $app.port 2 }
             $alive = Test-Port $app.port
-            $color = if ($alive) { "Green" } else { "DarkGray" }
-            Write-Host ("  {0,-8} {1,-8} {2}" -f $app.name, $(if ($alive) { "运行中" } else { "未启动" }), $app.url) -ForegroundColor $color
+            $owner = @(Get-PortOwner $app.port)
+            $process = if ($app.name -eq "api") { @(Get-ServerProcess) } else { @() }
+
+            $state = if ($healthy) { "运行中" }
+                     elseif ($alive -or $owner.Count -gt 0 -or $process.Count -gt 0) { "重启中" }
+                     else { "未启动" }
+            $color = if ($healthy) { "Green" } elseif ($state -eq "重启中") { "Yellow" } else { "DarkGray" }
+            $suffix = if ($state -eq "重启中") { "（进程在，接口未就绪，通常在重新编译）" } else { "" }
+            Write-Host ("  {0,-8} {1,-8} {2}{3}" -f $app.name, $state, $app.url, $suffix) -ForegroundColor $color
         } else {
             $alive = [bool](Get-WorkerProcess)
             $color = if ($alive) { "Green" } else { "DarkGray" }
@@ -86,6 +140,13 @@ if ($Stop) {
                 if ($record.pid) { & taskkill /PID $record.pid /T /F 2>$null | Out-Null }
             }
         } catch {
+        }
+    }
+
+    # 按端口清理：PID 文件里的父进程可能已被 watch 子进程替换，只杀 PID 文件会漏
+    foreach ($app in $apps) {
+        foreach ($ownerPid in (Get-PortOwner $app.port)) {
+            & taskkill /PID $ownerPid /T /F 2>$null | Out-Null
         }
     }
 

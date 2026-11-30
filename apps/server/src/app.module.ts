@@ -5,9 +5,13 @@ import { DbModule } from './shared/db/db.module';
 import { RedisModule } from './shared/cache/redis.module';
 import { AuthModule } from './shared/auth/auth.module';
 import { CryptoModule } from './shared/crypto/phone-crypto.module';
+import { AdminAuthSharedModule } from './shared/auth/admin.guard';
+import { AuditModule } from './shared/audit/audit.module';
+import { AnalyticsModule } from './shared/analytics/analytics.module';
+import { MapModule } from './shared/map/map.module';
 import { QueueModule } from './shared/queue/queue.module';
 import { StorageModule } from './shared/storage/s3.module';
-import { ExportModule } from './modules/export/export.module';
+import { ProposalModule } from './modules/planning/proposal/proposal.module';
 import { HealthModule } from './shared/health/health.module';
 import { HomeModule } from './modules/home/home.module';
 import { IdentityModule } from './modules/identity/identity.module';
@@ -31,11 +35,15 @@ import { GovernanceModule } from './modules/governance/governance.module';
     DbModule,
     RedisModule,
     CryptoModule,
+    AdminAuthSharedModule,
+    AuditModule,
+    AnalyticsModule,
+    MapModule,
     QueueModule,
     StorageModule,
     AuthModule,
     HealthModule,
-    ExportModule,
+    ProposalModule,
     HomeModule,
     IdentityModule,
     PlanningModule,

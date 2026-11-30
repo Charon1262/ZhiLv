@@ -56,6 +56,11 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/DestinationDetailView.vue'),
       },
       {
+        path: 'pois/:id',
+        name: 'poi-detail',
+        component: () => import('@/views/PoiDetailView.vue'),
+      },
+      {
         path: 'favorites',
         name: 'favorites',
         component: () => import('@/views/FavoritesView.vue'),

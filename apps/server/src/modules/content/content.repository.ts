@@ -86,13 +86,15 @@ export class ContentRepository {
               p.open_hours,
               p.suggested_minutes,
               p.avg_cost,
+              p.lat,
+              p.lng,
               coalesce(array_agg(distinct t.name) filter (where t.name is not null), '{}') as tags
          from poi p
          join destination d on d.id = p.destination_id
          left join poi_tag pt on pt.poi_id = p.id
          left join tag t on t.id = pt.tag_id
         where d.city_code = $1 and p.status = 'visible'
-        group by p.id, p.poi_type, p.name, p.open_hours, p.suggested_minutes, p.avg_cost
+        group by p.id, p.poi_type, p.name, p.open_hours, p.suggested_minutes, p.avg_cost, p.lat, p.lng
         order by p.poi_type, p.avg_cost asc, p.id asc`,
       [cityCode],
     );
@@ -104,6 +106,8 @@ export class ContentRepository {
       open_hours: string | null;
       suggested_minutes: number | null;
       avg_cost: string | null;
+      lat: string | null;
+      lng: string | null;
       tags: string[];
     }>).map((row) => ({
       id: Number(row.id),
@@ -113,6 +117,8 @@ export class ContentRepository {
       suggestedMinutes: Number(row.suggested_minutes ?? 90),
       avgCost: Number(row.avg_cost ?? 0),
       tags: row.tags ?? [],
+      lat: row.lat === null ? null : Number(row.lat),
+      lng: row.lng === null ? null : Number(row.lng),
     }));
   }
 

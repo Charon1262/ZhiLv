@@ -2,6 +2,8 @@ import { defineConfig } from 'vite';
 import vue from '@vitejs/plugin-vue';
 
 export default defineConfig({
+  // 容器部署时挂在 /admin/ 子路径下（由 nginx 统一入口），dev 保持根路径
+  base: process.env.ADMIN_BASE ?? '/',
   plugins: [vue()],
   resolve: {
     alias: {

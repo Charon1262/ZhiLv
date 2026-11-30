@@ -8,6 +8,9 @@ export interface PoiCandidate {
   avgCost: number;
   /** 四域标签名（BR-07），用于偏好打分与推荐理由 */
   tags: string[];
+  /** 坐标；为空时交通耗时退回固定值 */
+  lat: number | null;
+  lng: number | null;
 }
 
 export interface ReasonRule {

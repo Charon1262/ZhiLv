@@ -95,6 +95,11 @@ interface NodeRow {
   reason_text: string | null;
   source_type: string;
   is_pending_info: boolean;
+  cover_url: string | null;
+  open_hours: string | null;
+  address: string | null;
+  avg_cost: string | null;
+  tags: string[] | null;
 }
 
 @Injectable()
@@ -221,10 +226,21 @@ export class TripRepository {
 
   async listNodes(tripId: number): Promise<NodeRow[]> {
     const { rows } = await this.db.query(
-      `select id, trip_day_id, seq, node_type, poi_id, name, start_time, end_time,
-              duration_minutes, cost_amount, transport_mode, transport_minutes,
-              time_confidence, reason_text, source_type, is_pending_info
-         from trip_node where trip_id = $1 order by trip_day_id asc, seq asc`,
+      `select n.id, n.trip_day_id, n.seq, n.node_type, n.poi_id, n.name,
+              n.start_time, n.end_time, n.duration_minutes, n.cost_amount,
+              n.transport_mode, n.transport_minutes, n.time_confidence,
+              n.reason_text, n.source_type, n.is_pending_info,
+              p.cover_url, p.open_hours, p.address, p.avg_cost::text as avg_cost,
+              coalesce(
+                (select array_agg(t.name order by t.name)
+                   from poi_tag pt join tag t on t.id = pt.tag_id
+                  where pt.poi_id = p.id),
+                '{}'
+              ) as tags
+         from trip_node n
+         left join poi p on p.id = n.poi_id
+        where n.trip_id = $1
+        order by n.trip_day_id asc, n.seq asc`,
       [tripId],
     );
     return rows as NodeRow[];
@@ -264,6 +280,22 @@ export class TripRepository {
                 select 1 from trip_member m
                  where m.trip_id = t.id and m.user_id = $1 and m.removed_at is null))
         order by t.start_date desc, t.id desc
+        limit $2`,
+      [userId, limit],
+    );
+    return rows;
+  }
+
+  /** 已删除且在可恢复期内、当前用户是创建者的行程 */
+  async listDeletedTrips(userId: number, limit: number) {
+    const { rows } = await this.db.query(
+      `select t.id, t.title, t.start_date, t.day_count, t.deleted_at, t.purge_after,
+              ceil(extract(epoch from (t.purge_after - now())) / 86400)::int as days_left
+         from trip t
+        where t.status = 'deleted'
+          and t.owner_id = $1
+          and t.purge_after > now()
+        order by t.deleted_at desc
         limit $2`,
       [userId, limit],
     );

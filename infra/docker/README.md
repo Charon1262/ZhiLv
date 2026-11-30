@@ -6,7 +6,7 @@
 
 | 服务 | 镜像 | 端口（仅本机） | 用途 |
 |---|---|---|---|
-| PostgreSQL 16 | `postgres:16` | 5432 | 主数据库，首次启动自动执行 `scripts/sql/schema.sql` |
+| PostgreSQL 16 | `postgres:16` | 5432 | 主数据库，建表由迁移执行器负责 |
 | Redis 7 | `redis:7-alpine` | 6379 | 会话、验证码、任务进度、队列（AOF 已开） |
 | MinIO | `bitnamilegacy/minio:latest` | 9000 / 9001 | 兼容 S3 的对象存储，启动时自动建桶 `zhilv` |
 
@@ -51,14 +51,16 @@ MinIO 在 2025 年停止了公开镜像分发：Docker Hub 的 `minio/minio` 与
 
 **2. 建表只在首次启动执行**
 
-`scripts/sql/schema.sql` 挂载到 `/docker-entrypoint-initdb.d/`，PostgreSQL 仅在数据目录为空时执行。改了 schema 之后要重新生效，有两种方式：
+建表不再由 initdb 自动完成，改由迁移执行器负责（这样 `schema_migrations` 才有记录）：
 
 ```powershell
-# 方式一：清库重建（会丢数据）
-powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1 -Reset
+cd apps\server
+npm run db:migrate        # 应用未执行的迁移
+npm run db:status         # 查看已应用 / 待应用
+npm run db:baseline       # 既有库首次接入时做基线对齐（不执行 SQL）
+```
 
-# 方式二：手工执行
-docker exec -i zhilv-postgres psql -U zhilv -d zhilv < scripts\sql\schema.sql
+结构变更请新增 `scripts/sql/migrations/0003_xxx.sql`，不要直接改 `schema.sql`（它只是快照）。
 ```
 
 ## 数据与备份
@@ -71,3 +73,34 @@ docker exec -i zhilv-postgres psql -U zhilv -d zhilv < scripts\sql\schema.sql
 docker exec zhilv-postgres pg_dump -U zhilv -d zhilv -Fc -f /tmp/zhilv.dump
 docker cp zhilv-postgres:/tmp/zhilv.dump .\backup\zhilv-$(Get-Date -Format yyyyMMdd).dump
 ```
+## 应用容器
+
+`docker-compose.app.yml` 定义 API / worker / nginx 三个服务，与基础设施共用 `zhilv` 网络：
+
+```
+infra/docker/
+  Dockerfile.api       # API 与 worker 共用
+  Dockerfile.web       # 构建两个前端，nginx 托管
+  nginx.conf           # / → C 端，/admin/ → 管理端，/api/ → API
+  docker-compose.app.yml
+```
+
+启动：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1 -App
+```
+
+单独用 compose：
+
+```powershell
+docker compose --env-file infra/docker/.env `
+  -f infra/docker/docker-compose.yml `
+  -f infra/docker/docker-compose.app.yml up -d --build
+```
+
+管理端在 `/admin/` 子路径下，构建时通过 `ADMIN_BASE=/admin/` 切换 vite 的 `base`，
+路由用 `createWebHistory(import.meta.env.BASE_URL)` 跟随，开发期仍是根路径。
+
+> 同一台机器上同时跑 `scripts\dev.ps1` 与本容器栈时，两者共享同一个 Redis 队列，
+> 生成任务可能被任一 worker 取走。日常开发建议只留一种。

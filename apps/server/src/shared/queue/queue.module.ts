@@ -6,7 +6,6 @@ import { RedisService } from '../cache/redis.module';
 export const MAIN_QUEUE = 'zhilv';
 export const TRIP_GENERATE_JOB = 'trip.generate';
 
-export const EXPORT_JOB = 'trip.export';
 
 export interface TaskRecord {
   taskId: number;

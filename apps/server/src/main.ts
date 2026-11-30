@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { parseCorsOrigins } from './config/env';
 import { ResponseInterceptor } from './shared/common/response.interceptor';
@@ -9,7 +10,7 @@ import { AllExceptionsFilter } from './shared/common/all-exceptions.filter';
 import { traceIdMiddleware } from './shared/common/trace.middleware';
 
 async function bootstrap(): Promise<void> {
-  const app = await NestFactory.create(AppModule, { bufferLogs: false });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: false });
   const config = app.get(ConfigService);
   const logger = new Logger('Bootstrap');
 
@@ -21,6 +22,8 @@ async function bootstrap(): Promise<void> {
     credentials: true,
   });
 
+  // 头像走 base64 JSON 上传（前端已压到 512px），默认 100kb 不够用
+  app.useBodyParser('json', { limit: '4mb' });
   app.use(traceIdMiddleware);
   app.useGlobalInterceptors(new ResponseInterceptor());
   app.useGlobalFilters(new AllExceptionsFilter());

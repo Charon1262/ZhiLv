@@ -59,6 +59,19 @@ export class TripEditRepository {
   }
 
   /** 软删除：30 天后由清理任务物理删除（Q8） */
+  /** 恢复软删除：清掉删除标记，回到草稿态（原确认状态无法还原，草稿最保守） */
+  async restore(tripId: number): Promise<void> {
+    await this.db.query(
+      `update trip
+          set status = case when saved_at is null then 'draft' else 'confirmed' end,
+              deleted_at = null,
+              purge_after = null,
+              updated_at = now()
+        where id = $1 and status = 'deleted'`,
+      [tripId],
+    );
+  }
+
   async softDelete(tripId: number): Promise<void> {
     await this.db.query(
       `update trip

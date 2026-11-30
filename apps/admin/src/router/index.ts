@@ -1,11 +1,13 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router';
 import AdminLayout from '@/layouts/AdminLayout.vue';
+import { getAdminToken } from '@/api/admin';
 
 /**
- * 后台路由按原型 admin.html 的 6 个面板规划，
- * 权限点（content.poi.update 等）在 M18 落地时接入路由守卫。
+ * 后台路由。守卫只负责导航控制，
+ * 真正的身份与权限校验由后端的 AdminGuard 执行。
  */
 const routes: RouteRecordRaw[] = [
+  { path: '/login', name: 'login', component: () => import('@/views/AdminLoginView.vue') },
   {
     path: '/',
     component: AdminLayout,
@@ -22,7 +24,20 @@ const routes: RouteRecordRaw[] = [
   { path: '/:pathMatch(.*)*', redirect: '/dashboard' },
 ];
 
-export default createRouter({
-  history: createWebHistory(),
+const router = createRouter({
+  history: createWebHistory(import.meta.env.BASE_URL),
   routes,
 });
+
+router.beforeEach((to) => {
+  const hasToken = Boolean(getAdminToken());
+  if (to.path !== '/login' && !hasToken) {
+    return { path: '/login', query: { redirect: to.fullPath } };
+  }
+  if (to.path === '/login' && hasToken) {
+    return { path: '/dashboard' };
+  }
+  return true;
+});
+
+export default router;

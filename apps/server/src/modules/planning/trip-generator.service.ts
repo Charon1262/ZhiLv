@@ -3,6 +3,7 @@ import { ErrorCode } from '@zhilv/contracts';
 import type { Condition, ConstraintReport, Downgrade } from '@zhilv/contracts';
 import { ContentService } from '../content/content.service';
 import type { PoiCandidate, ReasonRule } from '../content/content.types';
+import { TransportService, type LatLng } from '../../shared/map/transport.service';
 import { TripRepository, type PlannedDay, type PlannedNode, type PlannedSegment, type TripGraph } from './trip.repository';
 
 interface CityPlan {
@@ -32,17 +33,26 @@ export class TripGeneratorService {
   private readonly logger = new Logger(TripGeneratorService.name);
 
   constructor(
+    private readonly transport: TransportService,
     private readonly content: ContentService,
     private readonly repo: TripRepository,
   ) {}
 
-  async generate(condition: Condition, ownerId: number): Promise<number> {
+  async generate(
+    condition: Condition,
+    ownerId: number,
+    inputSource: 'form' | 'chat' | 'import' = 'form',
+  ): Promise<number> {
     const cities = await this.resolveCities(condition);
     const pools = await this.loadPools(cities);
     const rules = await this.content.listReasonRules();
 
     const dayPlan = this.distributeDays(cities, condition.dayCount);
     const { segments, days } = this.buildItinerary(dayPlan, pools, condition, rules);
+
+    // 点位选定后再校正交通耗时：生成阶段用直线估算是为了快，
+    // 这里只对最终采用的路段调高德，一单十来次且按坐标对缓存。
+    await this.refineTransports(days, pools);
 
     const budget = Number(condition.budgetAmount);
     const report = this.applyBudgetGuard(days, budget, condition);
@@ -55,7 +65,7 @@ export class TripGeneratorService {
     const tripId = await this.repo.createTripGraph({
       ownerId,
       title,
-      inputSource: 'form',
+      inputSource,
       condition,
       graph,
     });
@@ -64,6 +74,95 @@ export class TripGeneratorService {
       `生成完成 tripId=${tripId} 城市=${cities.length} 天数=${condition.dayCount} 预算=${budget} 实际=${this.totalCost(days)}`,
     );
     return tripId;
+  }
+
+  /**
+   * 校正各节点与前一节点之间的交通耗时。
+   * 总预算 12 秒：超时或失败就保留直线估算，绝不因为外部接口拖垮生成。
+   */
+  private async refineTransports(
+    days: PlannedDay[],
+    pools: Map<string, PoiCandidate[]>,
+  ): Promise<void> {
+    if (!this.transport.amapConfigured) return;
+
+    const pointOf = new Map<number, LatLng>();
+    for (const pool of pools.values()) {
+      for (const poi of pool) {
+        if (poi.lat !== null && poi.lng !== null) {
+          pointOf.set(poi.id, { lat: poi.lat, lng: poi.lng });
+        }
+      }
+    }
+
+    const deadline = Date.now() + 12_000;
+    let refined = 0;
+    let failed = 0;
+
+    for (const day of days) {
+      for (let i = 1; i < day.nodes.length; i += 1) {
+        const node = day.nodes[i];
+        const prev = day.nodes[i - 1];
+        if (node.poiId === null || prev.poiId === null) continue;
+
+        const from = pointOf.get(prev.poiId);
+        const to = pointOf.get(node.poiId);
+        if (!from || !to) continue;
+
+        if (Date.now() > deadline) {
+          failed += 1;
+          continue;
+        }
+
+        try {
+          const estimate = await this.transport.refine(
+            from,
+            to,
+            node.transportMode ?? '地铁',
+            day.cityName,
+          );
+          if (estimate) {
+            node.transportMode = estimate.mode;
+            node.transportMinutes = estimate.minutes;
+            refined += 1;
+          } else {
+            failed += 1;
+          }
+        } catch {
+          failed += 1;
+        }
+      }
+
+      // 交通耗时变了，当天的起止时间必须跟着重排，
+      // 否则会出现「标注地铁 86 分钟」但下一站仍按原时间开始的自相矛盾
+      this.reflowDay(day);
+    }
+
+    if (refined > 0 || failed > 0) {
+      this.logger.log(`交通耗时校正：成功 ${refined} 段，保留估算 ${failed} 段`);
+    }
+  }
+
+  /**
+   * 按各节点交通耗时重排当天时间轴。
+   * 规则：到达时间不早于原定时刻（午餐/晚餐/住宿仍锚在固有时间段），
+   * 到得太晚就顺延，并同步更新结束时间。
+   */
+  private reflowDay(day: PlannedDay): void {
+    let cursor = -1;
+
+    for (const node of day.nodes) {
+      // 住宿固定晚间时段，不参与顺延
+      if (node.nodeType === 'stay') continue;
+
+      const nominal = toMinutes(node.startTime);
+      const start = cursor < 0 ? nominal : Math.max(nominal, cursor + (node.transportMinutes ?? 0));
+      const end = start + node.durationMinutes;
+
+      node.startTime = toClock(start);
+      node.endTime = toClock(end);
+      cursor = end;
+    }
   }
 
   private async resolveCities(condition: Condition): Promise<Array<{ name: string; cityCode: string }>> {
@@ -157,29 +256,67 @@ export class TripGeneratorService {
 
         // 上午景点
         const sightA = pickCyclic(sights, city.cityCode, sightCursor);
+        let prevPoi: PoiCandidate | null = null;
         if (sightA) {
           const node = this.buildSightNode(sightA, cursor, travelers, '上午', rules, prefs);
           nodes.push(node);
-          cursor = addMinutes(node.startTime, node.durationMinutes + DAY_SLOTS.transportMinutes);
+          prevPoi = sightA;
+          cursor = addMinutes(node.startTime, node.durationMinutes);
         }
 
         // 午餐（按城市轮换，避免每天同一家）
         const lunch = pickCyclic(foods, city.cityCode, foodCursor);
         if (lunch) {
-          nodes.push(this.buildFoodNode(lunch, DAY_SLOTS.lunchStart, travelers, '午餐', '步行', 0, rules, prefs));
+          const leg = this.leg(prevPoi, lunch, 15);
+          nodes.push(
+            this.buildFoodNode(
+              lunch,
+              DAY_SLOTS.lunchStart,
+              travelers,
+              '午餐',
+              leg.mode,
+              leg.minutes,
+              rules,
+              prefs,
+            ),
+          );
+          prevPoi = lunch;
         }
 
         // 下午景点
         const sightB = pickCyclic(sights, city.cityCode, sightCursor);
         if (sightB) {
-          const node = this.buildSightNode(sightB, DAY_SLOTS.afternoonStart, travelers, '下午', rules, prefs);
+          const leg = this.leg(prevPoi, sightB, DAY_SLOTS.transportMinutes);
+          const node = this.buildSightNode(
+            sightB,
+            DAY_SLOTS.afternoonStart,
+            travelers,
+            '下午',
+            rules,
+            prefs,
+            leg,
+          );
           nodes.push(node);
+          prevPoi = sightB;
         }
 
         // 晚餐
         const dinner = pickCyclic(foods, city.cityCode, foodCursor);
         if (dinner) {
-          nodes.push(this.buildFoodNode(dinner, DAY_SLOTS.dinnerStart, travelers, '晚餐', '公交', 20, rules, prefs));
+          const leg = this.leg(prevPoi, dinner, 20);
+          nodes.push(
+            this.buildFoodNode(
+              dinner,
+              DAY_SLOTS.dinnerStart,
+              travelers,
+              '晚餐',
+              leg.mode,
+              leg.minutes,
+              rules,
+              prefs,
+            ),
+          );
+          prevPoi = dinner;
         }
 
         // 住宿（最后一晚不需要）
@@ -298,6 +435,25 @@ export class TripGeneratorService {
     return sorted.find((item) => item.avgCost * rooms * nights <= cap) ?? sorted[sorted.length - 1];
   }
 
+  /**
+   * 计算「上一个点位 → 当前点位」的交通方式与耗时。
+   * 有坐标就按距离折算，没坐标退回该路段的历史固定值（fallback 由调用方给出）。
+   */
+  private leg(
+    from: PoiCandidate | null,
+    to: PoiCandidate,
+    fallback: number,
+  ): { mode: string; minutes: number } {
+    const estimate = this.transport.estimateLocal(this.pointOf(from), this.pointOf(to));
+    if (!estimate) return { mode: fallback >= 20 ? '公交' : '步行', minutes: fallback };
+    return { mode: estimate.mode, minutes: estimate.minutes };
+  }
+
+  private pointOf(poi: PoiCandidate | null): LatLng | null {
+    if (!poi || poi.lat === null || poi.lng === null) return null;
+    return { lat: poi.lat, lng: poi.lng };
+  }
+
   private buildSightNode(
     poi: PoiCandidate,
     start: string,
@@ -305,6 +461,7 @@ export class TripGeneratorService {
     prefix: string,
     rules: ReasonRule[],
     prefs: { crowd?: string[]; interest?: string[]; pace?: string[] },
+    leg?: { mode: string; minutes: number },
   ): PlannedNode {
     const minutes = poi.suggestedMinutes || 90;
     const end = addMinutes(start, minutes);
@@ -316,8 +473,8 @@ export class TripGeneratorService {
       endTime: end,
       durationMinutes: minutes,
       costAmount: (poi.avgCost * travelers).toFixed(2),
-      transportMode: '地铁',
-      transportMinutes: DAY_SLOTS.transportMinutes,
+      transportMode: leg?.mode ?? '地铁',
+      transportMinutes: leg?.minutes ?? DAY_SLOTS.transportMinutes,
       timeConfidence: this.confidence(poi.openHours, start, end),
       reasonText: `${this.reasonFor(poi, rules, prefs)} · 建议 ${minutes} 分钟`,
     };
@@ -517,4 +674,12 @@ function addDays(date: string, days: number): string {
   const value = new Date(`${date}T00:00:00Z`);
   value.setUTCDate(value.getUTCDate() + days);
   return value.toISOString().slice(0, 10);
+}
+
+/** 当日分钟数 → "HH:mm"，跨天按 24 小时取模 */
+function toClock(minutes: number): string {
+  const wrapped = ((minutes % 1440) + 1440) % 1440;
+  const hour = Math.floor(wrapped / 60);
+  const minute = wrapped % 60;
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 }

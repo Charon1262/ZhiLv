@@ -5,6 +5,7 @@ export interface AppUserRow {
   id: number;
   phone_cipher: string | null;
   nickname: string | null;
+  avatar_url: string | null;
   status: 'active' | 'disabled' | 'deactivated';
   agreement_version: string | null;
   deletion_requested_at: Date | null;
@@ -25,6 +26,7 @@ export class AuthRepository {
       `select id,
               phone_cipher,
               nickname,
+              avatar_url,
               status,
               agreement_version,
               deletion_requested_at,

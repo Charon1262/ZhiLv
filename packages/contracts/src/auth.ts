@@ -38,6 +38,7 @@ export interface SessionUser {
   nickname: string;
   phoneMasked: string;
   status: 'active' | 'disabled' | 'deactivated';
+  avatarUrl: string | null;
 }
 
 export interface PendingDeactivation {

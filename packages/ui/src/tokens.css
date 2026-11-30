@@ -58,5 +58,9 @@
 
   /* 布局 */
   --zl-content-max: 1240px;
-  --zl-tabbar-height: 56px;
+  --zl-tabbar-height: 50px;
+  /* 内容栏宽度：手机上由宽度自适应，宽屏时放宽 */
+  --zl-content-width: 480px;
+  --zl-content-width-wide: 880px;
+  --zl-content-width-xl: 1120px;
 }

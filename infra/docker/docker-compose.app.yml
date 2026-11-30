@@ -1,0 +1,85 @@
+# =====================================================================
+# 知旅 · 应用容器（API / worker / C 端 + 管理端）
+#
+# 与 docker-compose.yml（基础设施）配合使用：
+#   docker compose -f infra/docker/docker-compose.yml \
+#                  -f infra/docker/docker-compose.app.yml up -d --build
+#
+# 相对路径说明：本文件里的 build.context 是相对仓库根目录写的，
+# 因此必须用上面的方式（从根目录执行）或 scripts/deploy.ps1 -App 启动。
+# =====================================================================
+
+name: zhilv
+
+services:
+  api:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.api
+    image: zhilv-api:local
+    container_name: zhilv-api
+    restart: unless-stopped
+    env_file:
+      - ../../apps/server/.env
+    environment:
+      # 生产会强制关闭固定测试验证码（见 config/env.ts），本地容器栈默认 development
+      NODE_ENV: ${APP_ENV:-development}
+      PORT: 3000
+      # 容器内用服务名互连；覆盖 .env 里的 127.0.0.1 写法
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      S3_ENDPOINT: http://minio:9000
+      TZ: Asia/Shanghai
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - wget -qO- http://127.0.0.1:3000/api/v1/health || exit 1
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks:
+      - zhilv
+
+  worker:
+    image: zhilv-api:local
+    container_name: zhilv-worker
+    restart: unless-stopped
+    command: ["node", "apps/server/dist/worker.js"]
+    env_file:
+      - ../../apps/server/.env
+    environment:
+      NODE_ENV: ${APP_ENV:-development}
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      S3_ENDPOINT: http://minio:9000
+      TZ: Asia/Shanghai
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - zhilv
+
+  web:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.web
+    image: zhilv-web:local
+    container_name: zhilv-web
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - zhilv

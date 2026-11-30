@@ -1,23 +1,25 @@
 {
-  "name": "zhilv",
-  "version": "0.1.0",
-  "private": true,
-  "packageManager": "pnpm@9.15.9",
-  "engines": {
-    "node": ">=20 <23"
-  },
-  "scripts": {
-    "dev:server": "pnpm --filter @zhilv/server dev",
-    "dev:worker": "pnpm --filter @zhilv/server dev:worker",
-    "dev:web": "pnpm --filter @zhilv/web dev",
-    "dev:admin": "pnpm --filter @zhilv/admin dev",
-    "build:packages": "pnpm --filter \"@zhilv/contracts\" build",
-    "build": "pnpm build:packages && pnpm -r --filter \"./apps/**\" build",
-    "typecheck": "pnpm -r typecheck",
-    "format": "prettier --write \"**/*.{ts,vue,json,md,yaml,yml}\""
-  },
-  "devDependencies": {
-    "prettier": "^3.4.2",
-    "typescript": "^5.7.2"
-  }
+    "name":  "zhilv",
+    "version":  "0.1.0",
+    "private":  true,
+    "packageManager":  "pnpm@9.15.9",
+    "engines":  {
+                    "node":  "\u003e=20 \u003c23"
+                },
+    "scripts":  {
+                    "dev:server":  "pnpm --filter @zhilv/server dev",
+                    "dev:worker":  "pnpm --filter @zhilv/server dev:worker",
+                    "dev:web":  "pnpm --filter @zhilv/web dev",
+                    "dev:admin":  "pnpm --filter @zhilv/admin dev",
+                    "build:packages":  "pnpm --filter \"@zhilv/contracts\" build",
+                    "build":  "pnpm build:packages \u0026\u0026 pnpm -r --filter \"./apps/**\" build",
+                    "typecheck":  "pnpm -r typecheck",
+                    "format":  "prettier --write \"**/*.{ts,vue,json,md,yaml,yml}\"",
+                    "test":  "pnpm --filter @zhilv/server test",
+                    "test:smoke":  "node scripts/dev/smoke-api.mjs"
+                },
+    "devDependencies":  {
+                            "prettier":  "^3.4.2",
+                            "typescript":  "^5.7.2"
+                        }
 }

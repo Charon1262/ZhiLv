@@ -2,11 +2,15 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { ErrorCode } from '@zhilv/contracts';
 import type { FavoriteItem } from '@zhilv/contracts';
 import { FavoriteRepository } from './favorite.repository';
+import { AnalyticsService } from '../../shared/analytics/analytics.module';
 
 /** M11 收藏：景点与行程用同一张表（DQ-06），目标不可见时按 404 处理 */
 @Injectable()
 export class FavoriteService {
-  constructor(private readonly repo: FavoriteRepository) {}
+  constructor(
+    private readonly repo: FavoriteRepository,
+    private readonly analytics: AnalyticsService,
+  ) {}
 
   list(userId: number): Promise<FavoriteItem[]> {
     return this.repo.list(userId);
@@ -27,6 +31,12 @@ export class FavoriteService {
       });
     }
     const id = await this.repo.add(input);
+    await this.analytics.record({
+      eventName: input.targetType === 'poi' ? 'poi_favorited' : 'trip_favorited',
+      userId: input.userId,
+      tripId: input.targetType === 'trip' ? input.targetId : null,
+      props: { targetId: input.targetId },
+    });
     return { id };
   }
 

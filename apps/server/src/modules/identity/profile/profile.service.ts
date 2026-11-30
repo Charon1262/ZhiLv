@@ -15,6 +15,7 @@ import type {
   UpdateProfileInput,
 } from '@zhilv/contracts';
 import { ProfileRepository, type ProfileRow } from './profile.repository';
+import { AvatarService } from './avatar.service';
 import { PhoneCryptoService } from '../../../shared/crypto/phone-crypto.module';
 import { SessionService } from '../../../shared/auth/session.service';
 import { AuthService } from '../auth/auth.service';
@@ -37,6 +38,7 @@ export class ProfileService {
     private readonly sessions: SessionService,
     private readonly auth: AuthService,
     private readonly trips: TripService,
+    private readonly avatars: AvatarService,
   ) {}
 
   async getProfile(userId: number): Promise<Profile> {
@@ -45,12 +47,17 @@ export class ProfileService {
   }
 
   async updateProfile(userId: number, input: UpdateProfileInput): Promise<Profile> {
+    // 置空头像时要顺手删掉文件，否则对象存储里会一直留着
+    const before = await this.repo.findById(userId);
     const hasAvatar = Object.prototype.hasOwnProperty.call(input, 'avatarUrl');
     await this.repo.updateProfile(userId, {
       nickname: input.nickname,
       avatarUrl: input.avatarUrl ?? null,
       hasAvatar,
     });
+    if (hasAvatar && !input.avatarUrl) {
+      await this.avatars.remove(before?.avatar_url);
+    }
     if (input.nickname) {
       await this.sessions.updateUserByUserId(userId, { nickname: input.nickname });
     }

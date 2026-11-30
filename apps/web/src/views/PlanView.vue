@@ -1,7 +1,14 @@
 <template>
   <div class="zl-page">
-    <h1 class="zl-title">新建方案</h1>
-    <p class="zl-muted">填好条件后生成方案，生成前可以随时修改。</p>
+    <header class="appbar">
+      <button class="appbar__icon" aria-label="返回" @click="back">
+        <van-icon name="arrow-left" size="18" />
+      </button>
+      <div>
+        <p class="appbar__title">智能规划</p>
+        <p class="appbar__sub">条件越具体，方案越可用</p>
+      </div>
+    </header>
 
     <section v-if="loading" class="zl-card">
       <van-skeleton title :row="3" />
@@ -13,23 +20,18 @@
     </section>
 
     <template v-else>
-      <!-- 其他入口 -->
-      <section class="entries">
-        <router-link to="/plan/chat" class="entry">
-          <span class="entry__name">对话生成</span>
-          <span class="entry__hint">说一句就好</span>
-        </router-link>
-        <router-link to="/plan/import" class="entry">
-          <span class="entry__name">导入攻略</span>
-          <span class="entry__hint">粘贴文字识别</span>
-        </router-link>
-      </section>
+      <!-- 换一种方式 -->
+      <router-link to="/plan/chat" class="form-alt">
+        <van-icon name="fire-o" size="14" />
+        <span>不想逐项填？直接说一句，我来解析</span>
+        <van-icon name="arrow" size="12" />
+      </router-link>
 
       <!-- 目的地 -->
       <section class="zl-card">
-        <div class="zl-row">
-          <h2 class="sec__title">去哪儿</h2>
-          <span class="zl-muted">最多 {{ limits.maxDestinations }} 城</span>
+        <div class="block-head">
+          <p class="block-title">目的地<span class="block-hint"> · 可多城</span></p>
+          <span class="block-tag">已选 {{ draft.destinations.length }} 城</span>
         </div>
         <div class="chips">
           <span
@@ -41,12 +43,19 @@
             {{ city.name }}
           </span>
         </div>
+        <div class="hint-row">
+          <van-icon name="info-o" size="12" />
+          <span>多城行程会按天分配城市段，城际之间给出交通方式与耗时建议。</span>
+        </div>
         <p v-if="errors.destinations" class="err">{{ errors.destinations }}</p>
       </section>
 
       <!-- 日期 -->
       <section class="zl-card">
-        <h2 class="sec__title">什么时候去</h2>
+        <div class="block-head">
+          <p class="block-title">日期与天数</p>
+          <span class="block-tag">共 {{ dayCount }} 天</span>
+        </div>
         <div class="dates">
           <label class="date">
             <span class="date__label">出发</span>
@@ -57,29 +66,35 @@
             <input v-model="draft.endDate" type="date" class="date__input" :min="draft.startDate" />
           </label>
         </div>
-        <p class="zl-muted">{{ dayCount }} 天 · 最远可排 {{ limits.maxDays }} 天</p>
+        <p class="tiny">最远可排 {{ limits.maxDays }} 天</p>
         <p v-if="errors.date" class="err">{{ errors.date }}</p>
       </section>
 
       <!-- 同行人 -->
       <section class="zl-card">
-        <h2 class="sec__title">和谁去</h2>
-        <van-cell title="成人">
+        <div class="block-head">
+          <p class="block-title">同行人</p>
+          <span class="block-tag">影响步行强度与推荐</span>
+        </div>
+        <van-cell title="成人" label="12 岁以上">
           <template #right-icon><van-stepper v-model="draft.travelers.adults" :min="1" :max="limits.maxTravelers" /></template>
         </van-cell>
-        <van-cell title="儿童">
+        <van-cell title="儿童" label="3–12 岁，含亲子适配">
           <template #right-icon><van-stepper v-model="draft.travelers.children" :min="0" :max="limits.maxTravelers" /></template>
         </van-cell>
-        <van-cell title="老人">
+        <van-cell title="老人" label="65 岁以上，降低步行强度">
           <template #right-icon><van-stepper v-model="draft.travelers.elders" :min="0" :max="limits.maxTravelers" /></template>
         </van-cell>
-        <p class="zl-muted">共 {{ travelerCount }} 人</p>
+        <p class="tiny">共 {{ travelerCount }} 人</p>
         <p v-if="errors.travelers" class="err">{{ errors.travelers }}</p>
       </section>
 
       <!-- 预算 -->
       <section class="zl-card">
-        <h2 class="sec__title">预算</h2>
+        <div class="block-head">
+          <p class="block-title">预算</p>
+          <span class="block-tag">硬约束</span>
+        </div>
         <van-field
           v-model="draft.budgetAmount"
           type="number"
@@ -89,7 +104,7 @@
         >
           <template #right-icon><span class="unit">元</span></template>
         </van-field>
-        <p class="zl-muted">预算为硬约束，排不下时按 住宿 → 景点 → 餐标 顺序降档</p>
+        <p class="tiny">排不下时按 住宿 → 景点 → 餐标 顺序降档</p>
         <p v-if="errors.budget" class="err">{{ errors.budget }}</p>
       </section>
 
@@ -136,6 +151,10 @@ const POLL_INTERVAL_MS = 700;
 const POLL_TIMEOUT_MS = 30_000;
 
 const router = useRouter();
+
+function back(): void {
+  router.back();
+}
 const session = useSessionStore();
 
 const options = ref<PlanOptions | null>(null);
@@ -348,6 +367,96 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.appbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 0 14px;
+}
+
+.appbar__icon {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border: none;
+  background: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--zl-text-2);
+}
+
+.appbar__title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.appbar__sub {
+  margin: 1px 0 0;
+  font-size: 11.5px;
+  color: var(--zl-text-3);
+}
+
+.form-alt {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 12px;
+  padding: 11px 13px;
+  border-radius: 13px;
+  background: var(--zl-color-primary-bg);
+  border: 1px solid rgba(15, 118, 110, 0.16);
+  color: var(--zl-color-primary);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.form-alt span {
+  flex: 1;
+}
+
+.block-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.block-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.block-hint {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--zl-text-3);
+}
+
+.block-tag {
+  font-size: 11px;
+  color: var(--zl-color-primary);
+}
+
+.hint-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--zl-border);
+  font-size: 11px;
+  color: var(--zl-text-3);
+  line-height: 1.6;
+}
+
+.tiny {
+  margin: 0;
+  font-size: 10.5px;
+  color: var(--zl-text-3);
+}
 .entries {
   display: grid;
   grid-template-columns: 1fr 1fr;

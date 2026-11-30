@@ -7,7 +7,7 @@
 # 或在仓库根目录执行： pwsh scripts/deploy.ps1
 #
 # 说明：
-#   1. 首次启动会自动执行 scripts/sql/schema.sql（仅数据卷为空时执行一次）
+#   1. 首次启动后由 deploy.ps1 调用迁移执行器建表（scripts/sql/migrations）
 #   2. 数据库时区固定 UTC（timestamptz 存取），容器时区 Asia/Shanghai 便于看日志
 #   3. 三个服务均挂命名卷，down 不会丢数据；需要清库用 deploy.ps1 -Reset
 # =====================================================================
@@ -37,8 +37,7 @@ services:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-      # 首次初始化时自动建表（schema.sql 内含 create extension pg_trgm）
-      - ../../scripts/sql/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      # 建表交给迁移执行器（apps/server/scripts/migrate.mjs），这里不再挂 initdb 脚本
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 5s

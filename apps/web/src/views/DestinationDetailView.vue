@@ -1,10 +1,21 @@
 <template>
   <div class="zl-page">
-    <router-link to="/home" class="back">← 返回</router-link>
-
-    <header class="head">
-      <h1 class="head__title">{{ city?.name ?? '城市' }}</h1>
-      <p class="zl-muted">{{ city?.intro ?? '正在加载…' }}</p>
+    <!-- 城市风貌：优先用运营配置的封面图，没有则回退渐变色 -->
+    <header :class="['hero', heroCover ? 'hero--photo' : heroFallbackClass]">
+      <img
+        v-if="heroCover"
+        :src="heroCover"
+        :alt="city?.name ?? '城市'"
+        class="hero__img"
+        @error="coverFailed = true"
+      />
+      <button class="hero__back" aria-label="返回" @click="back">
+        <van-icon name="arrow-left" size="18" />
+      </button>
+      <div class="hero__body">
+        <h1 class="hero__title">{{ city?.name ?? '城市' }}</h1>
+        <p class="hero__intro">{{ city?.intro ?? '正在加载…' }}</p>
+      </div>
     </header>
 
     <div v-if="tips.length > 0" class="tips">
@@ -37,8 +48,16 @@
       <p class="zl-muted">该分类下暂时没有内容。</p>
     </section>
 
-    <div v-else class="list">
-      <article v-for="poi in pois" :key="poi.id" class="zl-card poi">
+    <div v-else class="zl-list">
+      <article
+        v-for="poi in pois"
+        :key="poi.id"
+        class="zl-card poi poi--link"
+        role="link"
+        tabindex="0"
+        @click="openPoi(poi.id)"
+        @keyup.enter="openPoi(poi.id)"
+      >
         <div class="poi__main">
           <div class="poi__head">
             <h2 class="poi__name">{{ poi.name }}</h2>
@@ -63,7 +82,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { showToast } from 'vant';
 import type { DestinationItem, PoiCard, TipCard } from '@zhilv/contracts';
 import {
@@ -78,7 +97,24 @@ import {
 const route = useRoute();
 const destinationId = computed(() => Number(route.params.id));
 
+const router = useRouter();
 const city = ref<DestinationItem | null>(null);
+/** 封面加载失败时回退渐变，避免碎图 */
+const coverFailed = ref(false);
+
+/** 没有封面时按 id 稳定取一个渐变底，和首页城市卡同一套视觉 */
+const heroFallbackClass = computed(() => `city-${((city.value?.id ?? 1) % 4) + 1}`);
+
+/** 实际展示的封面：加载失败视为没有 */
+const heroCover = computed(() => (coverFailed.value ? null : city.value?.coverUrl ?? null));
+
+function openPoi(poiId: number): void {
+  void router.push(`/pois/${poiId}`);
+}
+
+function back(): void {
+  router.back();
+}
 const pois = ref<PoiCard[]>([]);
 const tips = ref<TipCard[]>([]);
 const loading = ref(true);
@@ -158,6 +194,98 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+/* 卡片可点：给一个轻量的可点击反馈 */
+.poi--link {
+  cursor: pointer;
+  transition: box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.poi--link:active {
+  transform: scale(0.995);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+}
+
+/* ---------- 城市风貌 ---------- */
+.hero {
+  position: relative;
+  margin: calc(var(--zl-space-3) * -1) calc(var(--zl-space-4) * -1) var(--zl-space-4);
+  height: 200px;
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+}
+
+.hero__img {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 渐变色兜底：没有封面时不留白块 */
+.hero.city-1 { background: linear-gradient(135deg, #1e3a5f, #2d5b8e); }
+.hero.city-2 { background: linear-gradient(135deg, #2f4f2f, #4a6b3a); }
+.hero.city-3 { background: linear-gradient(135deg, #4a3b2a, #6b5540); }
+.hero.city-4 { background: linear-gradient(135deg, #3a2f4a, #55406b); }
+
+/* 压在照片上的压暗层，否则白字在亮部看不清 */
+.hero--photo::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(to top, rgba(10, 18, 28, 0.82) 0%, rgba(10, 18, 28, 0.35) 55%, rgba(10, 18, 28, 0.12) 100%);
+}
+
+.hero__back {
+  position: absolute;
+  top: var(--zl-space-3);
+  left: var(--zl-space-4);
+  z-index: 3;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.86);
+  color: var(--zl-text-1);
+  backdrop-filter: blur(6px);
+}
+
+.hero__body {
+  position: relative;
+  z-index: 2;
+  padding: var(--zl-space-4);
+  width: 100%;
+}
+
+.hero__title {
+  margin: 0 0 4px;
+  font-size: 24px;
+  font-weight: 700;
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+.hero__intro {
+  margin: 0;
+  font-size: var(--zl-font-xs);
+  line-height: 1.6;
+  color: rgba(255, 255, 255, 0.88);
+  max-width: 92%;
+}
+
+/* 宽屏下不要撑满整个内容栏高度 */
+@media (min-width: 900px) {
+  .hero {
+    height: 240px;
+    border-radius: var(--zl-radius-lg);
+    margin: 0 0 var(--zl-space-4);
+  }
+}
 .back {
   display: inline-block;
   margin-bottom: var(--zl-space-2);

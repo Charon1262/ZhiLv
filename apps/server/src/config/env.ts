@@ -39,8 +39,14 @@ const envSchema = z.object({
   S3_SECRET_KEY: z.string().optional(),
   S3_FORCE_PATH_STYLE: z.coerce.boolean().default(true),
 
-  /** PDF 渲染用的浏览器通道：开发期 msedge，生产 chromium */
-  PDF_BROWSER_CHANNEL: z.string().default('msedge'),
+
+  /** DeepSeek 大模型；未配置时 AI 相关接口返回明确错误 */
+  DEEPSEEK_API_KEY: z.string().optional().default(''),
+  DEEPSEEK_BASE_URL: z.string().default('https://api.deepseek.com'),
+  DEEPSEEK_MODEL: z.string().default('deepseek-chat'),
+
+  /** 高德开放平台 Key；留空时交通耗时用本地直线距离估算 */
+  AMAP_KEY: z.string().optional().default(''),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

@@ -1,0 +1,39 @@
+# =====================================================================
+# 知旅 · C 端 + 管理端镜像（nginx 统一入口）
+# 构建上下文必须是仓库根目录：
+#   docker build -f infra/docker/Dockerfile.web -t zhilv-web .
+# =====================================================================
+FROM node:20-alpine AS build
+
+RUN corepack enable
+
+WORKDIR /app
+
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.base.json ./
+COPY packages/contracts/package.json packages/contracts/
+COPY packages/ui/package.json packages/ui/
+COPY packages/api-client/package.json packages/api-client/
+COPY apps/server/package.json apps/server/
+COPY apps/web/package.json apps/web/
+COPY apps/admin/package.json apps/admin/
+
+RUN pnpm install --frozen-lockfile --filter @zhilv/web... --filter @zhilv/admin...
+
+COPY packages packages
+COPY apps/web apps/web
+COPY apps/admin apps/admin
+
+# 两个前端都依赖 contracts 的类型与常量
+RUN pnpm --filter @zhilv/contracts build \
+ && pnpm --filter @zhilv/web build \
+ && ADMIN_BASE=/admin/ pnpm --filter @zhilv/admin build
+
+FROM nginx:alpine
+
+# C 端挂在根路径，管理端挂在 /admin/ 子路径（由 nginx 同一入口分发）
+COPY --from=build /app/apps/web/dist /usr/share/nginx/html
+COPY --from=build /app/apps/admin/dist /usr/share/nginx/html/admin
+
+COPY infra/docker/nginx.conf /etc/nginx/conf.d/default.conf
+
+EXPOSE 80

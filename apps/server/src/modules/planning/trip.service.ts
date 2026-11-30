@@ -1,5 +1,6 @@
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ErrorCode } from '@zhilv/contracts';
+import { AnalyticsService } from '../../shared/analytics/analytics.module';
 import type {
   Condition,
   ConstraintReport,
@@ -31,6 +32,7 @@ export class TripService {
   constructor(
     private readonly repo: TripRepository,
     private readonly editRepo: TripEditRepository,
+    private readonly analytics: AnalyticsService,
     private readonly generator: TripGeneratorService,
     private readonly tasks: TaskService,
     private readonly queue: QueueService,
@@ -43,17 +45,28 @@ export class TripService {
       taskId,
       ownerId: userId,
       condition: input.condition,
+      source: input.source,
     });
     this.logger.log(`生成任务已入队 taskId=${taskId} owner=${userId}`);
     return { taskId, status: 'running', estimatedSeconds: 3 };
   }
 
   /** 由 worker 调用 */
-  async runGeneration(taskId: number, ownerId: number, condition: Condition): Promise<void> {
+  async runGeneration(
+    taskId: number,
+    ownerId: number,
+    condition: Condition,
+    source: 'form' | 'chat' | 'import' = 'form',
+  ): Promise<void> {
     try {
       await this.tasks.progress(taskId, 30, 'planning');
-      const tripId = await this.generator.generate(condition, ownerId);
+      const tripId = await this.generator.generate(condition, ownerId, source);
       await this.tasks.succeed(taskId, { tripId });
+      await this.analytics.record({
+        eventName: 'trip_generated',
+        userId: ownerId,
+        tripId,
+      });
     } catch (error) {
       const message = (error as Error).message ?? '生成失败';
       this.logger.error(`生成任务失败 taskId=${taskId}: ${message}`);
@@ -99,6 +112,11 @@ export class TripService {
             : { mode: node.transport_mode, minutes: Number(node.transport_minutes ?? 0) },
         timeConfidence: node.time_confidence as TimeConfidence,
         reasonText: node.reason_text,
+      coverUrl: node.cover_url,
+      openHours: node.open_hours,
+      address: node.address,
+      avgCost: node.avg_cost,
+      tags: node.tags ?? [],
         sourceType: node.source_type as NodeSource,
         isPendingInfo: node.is_pending_info,
       };
@@ -214,6 +232,50 @@ export class TripService {
       after: { title },
     });
     return this.getDetail(tripId, userId);
+  }
+
+  /** 最近删除：只列创建者自己的、还在可恢复期内的 */
+  async listDeleted(userId: number): Promise<
+    Array<{
+      id: number;
+      title: string;
+      startDate: string;
+      dayCount: number;
+      deletedAt: string;
+      daysLeft: number;
+    }>
+  > {
+    const rows = await this.repo.listDeletedTrips(userId, 20);
+    return (
+      rows as Array<{
+        id: number;
+        title: string;
+        start_date: string;
+        day_count: number;
+        deleted_at: Date;
+        days_left: number;
+      }>
+    ).map((row) => ({
+      id: Number(row.id),
+      title: row.title,
+      startDate: typeof row.start_date === 'string' ? row.start_date : String(row.start_date).slice(0, 10),
+      dayCount: Number(row.day_count),
+      deletedAt: row.deleted_at.toISOString(),
+      daysLeft: Math.max(0, Number(row.days_left)),
+    }));
+  }
+
+  async restore(tripId: number, userId: number): Promise<void> {
+    const rows = await this.repo.listDeletedTrips(userId, 50);
+    const hit = (rows as Array<{ id: number }>).find((row) => Number(row.id) === tripId);
+    if (!hit) {
+      throw new NotFoundException({
+        code: ErrorCode.NotFound,
+        message: '行程不存在或已超过可恢复期',
+      });
+    }
+    await this.editRepo.restore(tripId);
+    this.logger.log(`行程已恢复 tripId=${tripId}`);
   }
 
   async remove(tripId: number, userId: number): Promise<void> {
@@ -492,6 +554,11 @@ export class TripService {
       message: '该修改会超出预算，请确认后重试',
       data: { budget: Number(trip.budget_amount).toFixed(2), delta: delta.toFixed(2) },
     });
+  }
+
+  /** 校验当前用户是行程成员（创建者或协作者），供清单等附属接口复用 */
+  async assertMember(tripId: number, userId: number): Promise<void> {
+    await this.requireTrip(tripId, userId);
   }
 
   private async requireTrip(tripId: number, userId: number) {

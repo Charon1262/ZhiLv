@@ -68,6 +68,8 @@ export interface FavoriteItem {
   title: string;
   subtitle: string | null;
   coverUrl: string | null;
+  /** 收藏的是景点/餐饮/住宿；收藏行程时为 null */
+  poiType: string | null;
 }
 
 export interface TipCard {

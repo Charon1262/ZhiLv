@@ -77,6 +77,13 @@ export interface TripNode {
   reasonText?: string | null;
   sourceType: NodeSource;
   isPendingInfo: boolean;
+  /** 关联点位的展示信息；自定义节点（poiId 为空）时为 null */
+  coverUrl?: string | null;
+  openHours?: string | null;
+  address?: string | null;
+  tags?: string[];
+  /** 点位人均价，用于卡片上的「门票/人均」展示 */
+  avgCost?: string | null;
 }
 
 export interface TripDay {

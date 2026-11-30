@@ -59,6 +59,29 @@ export class S3Service {
   async remove(key: string): Promise<void> {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
   }
+
+  /**
+   * 读取对象内容。
+   * 头像等需要稳定地址的图片由服务端中转，而不是发临时签名地址——
+   * 签名地址 5 分钟就过期，页面缓存失效后 `<img>` 会变破图。
+   */
+  async get(key: string): Promise<{ body: Buffer; contentType: string } | null> {
+    try {
+      const result = await this.client.send(
+        new GetObjectCommand({ Bucket: this.bucket, Key: key }),
+      );
+      const bytes = await result.Body?.transformToByteArray();
+      if (!bytes) return null;
+      return {
+        body: Buffer.from(bytes),
+        contentType: result.ContentType ?? 'application/octet-stream',
+      };
+    } catch (error) {
+      const name = (error as { name?: string }).name;
+      if (name === 'NoSuchKey' || name === 'NotFound') return null;
+      throw error;
+    }
+  }
 }
 
 @Global()
