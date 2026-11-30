@@ -126,4 +126,4 @@ npm run db:status            # 查看迁移状态
 
 ## 许可证
 
-当前未指定开源许可证，默认保留所有权利。
+[MIT](LICENSE) © 2026 Flipped
