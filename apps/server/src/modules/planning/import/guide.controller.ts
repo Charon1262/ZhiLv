@@ -10,18 +10,15 @@ import { GuideService } from './guide.service';
 export class GuideController {
   constructor(private readonly guide: GuideService) {}
 
-  /** 解析攻略文本：返回点位与待补全项，不保存原文（BR-16） */
+  /** 解析攻略：粘贴正文或小红书链接，语义抽取 + 高德核验，不保存原文（BR-16 / 设计 07） */
   @Post()
   @HttpCode(200)
-  parse(
-    @CurrentUser() user: { id: number },
-    @Body() body: unknown,
-  ): Promise<GuideParseResult> {
+  parse(@CurrentUser() user: { id: number }, @Body() body: unknown): Promise<GuideParseResult> {
     const input = parseOrThrow(guideImportSchema, body);
-    return this.guide.parse(user.id, input.text, input.sourceType);
+    return this.guide.parse(user.id, input);
   }
 
-  /** 确认点位：返回可生成的条件草稿 */
+  /** 确认点位与条件：核验通过的库外点位在此入库，返回可生成的条件对象 */
   @Post(':id/confirm')
   @HttpCode(200)
   confirm(
@@ -30,6 +27,6 @@ export class GuideController {
     @Body() body: unknown,
   ): Promise<GuideConfirmResult> {
     const input = parseOrThrow(guideConfirmSchema, body);
-    return this.guide.confirm(user.id, importId, input.poiIds);
+    return this.guide.confirm(user.id, importId, input);
   }
 }

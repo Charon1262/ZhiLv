@@ -7,6 +7,12 @@ export interface AmapPoiDetail {
   id: string;
   name: string;
   address: string | null;
+  /** 高德城市名（如「上海市」），用于攻略导入的城市一致性判定 */
+  cityName: string | null;
+  /** 高德分类码（如 110000），用于类型映射 */
+  typecode: string | null;
+  lat: number | null;
+  lng: number | null;
   /** 营业时间，可能很长，调用方需要裁剪 */
   openHours: string | null;
   tel: string | null;
@@ -15,8 +21,20 @@ export interface AmapPoiDetail {
 }
 
 /**
+ * 检索结果三态：
+ * - found：拿到点位
+ * - not_found：高德正常响应但没有结果（点位可能不存在）
+ * - unavailable：未配置 / 限流 / 网络失败（不能据此判定点位不存在）
+ * 攻略导入需要区分后两者：前者标「未核实」，后者整体降级并提示。
+ */
+export type AmapLookup =
+  | { state: 'found'; detail: AmapPoiDetail }
+  | { state: 'not_found' }
+  | { state: 'unavailable' };
+
+/**
  * 高德 POI 检索。
- * 只取地址、营业时间这类基础信息，并把高德的地点页作为外链跳转——
+ * 只取地址、营业时间、坐标这类基础信息，并把高德的地点页作为外链跳转——
  * 名称、评分、图片、评价不落库，避免把第三方内容当成自有内容展示。
  */
 @Injectable()
@@ -35,15 +53,23 @@ export class AmapPoiService {
     return this.key.trim().length > 0;
   }
 
-  /** 按名称 + 城市检索；结果缓存 30 天，避免重复消耗配额 */
+  /** 兼容旧调用方（内容补全）：只关心有没有查到 */
   async search(name: string, city: string): Promise<AmapPoiDetail | null> {
-    if (!this.configured || !name.trim()) return null;
+    const result = await this.lookup(name, city);
+    return result.state === 'found' ? result.detail : null;
+  }
 
-    const cacheKey = `zhilv:amap:poi:${city}:${name}`;
+  /** 带状态的检索；结果缓存 30 天，避免重复消耗配额 */
+  async lookup(name: string, city: string, attempt = 0): Promise<AmapLookup> {
+    if (!this.configured || !name.trim()) return { state: 'unavailable' };
+
+    // 缓存 key 带版本段：结构变过，旧缓存不能复用
+    const cacheKey = `zhilv:amap:poi:v2:${city}:${name}`;
     const cached = await this.redis.client.get(cacheKey);
     if (cached) {
       try {
-        return JSON.parse(cached) as AmapPoiDetail;
+        const parsed = JSON.parse(cached) as AmapPoiDetail;
+        return { state: 'found', detail: normalizeDetail(parsed) };
       } catch {
         // 缓存坏了就当没有
       }
@@ -59,7 +85,7 @@ export class AmapPoiService {
         `&city_limit=true&show_fields=business&page_size=1`;
 
       const response = await fetch(url, { signal: controller.signal });
-      if (!response.ok) return null;
+      if (!response.ok) return { state: 'unavailable' };
 
       const body = (await response.json()) as {
         status?: string;
@@ -69,42 +95,79 @@ export class AmapPoiService {
           id?: string;
           name?: string;
           address?: string | string[];
+          location?: string;
+          typecode?: string;
+          type?: string;
+          cityname?: string;
+          city?: string;
           business?: { opentime_week?: string; tel?: string };
         }>;
       };
 
       if (body.status !== '1') {
+        // 高德个人开发者有 QPS 限制：命中限流是「暂时查不了」，退避后重试一次
         if (isQuotaError(body.infocode ?? '', body.info ?? '')) {
-          await sleep(600);
-          return this.search(name, city);
+          if (attempt === 0) {
+            await sleep(600);
+            return this.lookup(name, city, 1);
+          }
+          return { state: 'unavailable' };
         }
-        return null;
+        return { state: 'not_found' };
       }
 
       const poi = body.pois?.[0];
-      if (!poi?.id) return null;
+      if (!poi?.id) return { state: 'not_found' };
 
-      const address = typeof poi.address === 'string' && poi.address.trim() ? poi.address.trim() : null;
-      const hours = poi.business?.opentime_week?.trim() || null;
-
+      const [lat, lng] = parseLocation(poi.location);
       const detail: AmapPoiDetail = {
         id: poi.id,
         name: poi.name ?? name,
-        address,
-        openHours: hours,
+        address: typeof poi.address === 'string' && poi.address.trim() ? poi.address.trim() : null,
+        cityName: poi.cityname?.trim() || null,
+        typecode: poi.typecode?.trim() || poi.type?.trim() || null,
+        lat,
+        lng,
+        openHours: poi.business?.opentime_week?.trim() || null,
         tel: poi.business?.tel?.trim() || null,
         pageUrl: `https://www.amap.com/place/${poi.id}`,
       };
 
       await this.redis.client.set(cacheKey, JSON.stringify(detail), 'EX', 30 * 24 * 3600);
-      return detail;
+      return { state: 'found', detail };
     } catch (error) {
       this.logger.warn(`高德 POI 检索失败 ${city}/${name}: ${(error as Error).message}`);
-      return null;
+      return { state: 'unavailable' };
     } finally {
       clearTimeout(timer);
     }
   }
+}
+
+/** 老缓存里可能缺新字段，读出来时补齐默认值 */
+function normalizeDetail(detail: AmapPoiDetail): AmapPoiDetail {
+  return {
+    id: detail.id,
+    name: detail.name,
+    address: detail.address ?? null,
+    cityName: detail.cityName ?? null,
+    typecode: detail.typecode ?? null,
+    lat: detail.lat ?? null,
+    lng: detail.lng ?? null,
+    openHours: detail.openHours ?? null,
+    tel: detail.tel ?? null,
+    pageUrl: detail.pageUrl ?? `https://www.amap.com/place/${detail.id}`,
+  };
+}
+
+/** 高德返回 "lng,lat" */
+function parseLocation(location: string | undefined): [number | null, number | null] {
+  if (!location) return [null, null];
+  const [lngText, latText] = location.split(',');
+  const lat = Number(latText);
+  const lng = Number(lngText);
+  const valid = Number.isFinite(lat) && Number.isFinite(lng);
+  return valid ? [lat, lng] : [null, null];
 }
 
 function isQuotaError(infocode: string, info: string): boolean {

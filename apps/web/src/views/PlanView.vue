@@ -20,6 +20,15 @@
     </section>
 
     <template v-else>
+      <!-- 攻略带入的点位：可整体清除，其他条件保留 -->
+      <div v-if="draft.anchorPlaces.length > 0" class="anchor-banner">
+        <van-icon name="notes-o" size="14" />
+        <span class="anchor-banner__text">
+          已带入 {{ draft.anchorPlaces.length }} 个攻略点位（来源：导入）
+        </span>
+        <button class="anchor-banner__clear" @click="clearAnchors">清除</button>
+      </div>
+
       <!-- 换一种方式 -->
       <router-link to="/plan/chat" class="form-alt">
         <van-icon name="fire-o" size="14" />
@@ -104,7 +113,7 @@
         >
           <template #right-icon><span class="unit">元</span></template>
         </van-field>
-        <p class="tiny">排不下时按 住宿 → 景点 → 餐标 顺序降档</p>
+        <p class="tiny">排不下时不自动降档，会在方案页给出可勾选的调整建议</p>
         <p v-if="errors.budget" class="err">{{ errors.budget }}</p>
       </section>
 
@@ -142,13 +151,16 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast } from 'vant';
-import type { PlanOptions } from '@zhilv/contracts';
+import type { AnchorPlace, Condition, PlanDraft, PlanOptions } from '@zhilv/contracts';
 import { fetchPlanOptions, fetchPreferences, fetchTask, generateTrip } from '@/api/http';
 import { useSessionStore } from '@/stores/session';
 
 const DRAFT_KEY = 'zhilv.plan.draft';
 const POLL_INTERVAL_MS = 700;
 const POLL_TIMEOUT_MS = 30_000;
+
+/** localStorage 里的草案：老版本可能缺 anchorPlaces / dayCount，读取时按缺省处理 */
+type StoredDraft = Partial<PlanDraft> & { dayCount?: number; savedAt?: number };
 
 const router = useRouter();
 
@@ -175,6 +187,8 @@ const draft = reactive({
   budgetAmount: '',
   prefTags: { crowd: [] as string[], interest: [] as string[], pace: [] as string[], budget: [] as string[] },
   mustVisit: [] as number[],
+  /** 攻略导入带来的锚点；表单/对话入口为空 */
+  anchorPlaces: [] as AnchorPlace[],
 });
 
 const errors = reactive<Record<string, string>>({});
@@ -243,30 +257,68 @@ function validate(): boolean {
 }
 
 function persist(): void {
-  localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...draft, savedAt: Date.now() }));
+  // 额外存 dayCount：返回日期由它反推，避免「导入后天数恒为 1」的老问题复现
+  localStorage.setItem(
+    DRAFT_KEY,
+    JSON.stringify({ ...draft, dayCount: dayCount.value, savedAt: Date.now() }),
+  );
+}
+
+function addDays(date: string, days: number): string {
+  const value = new Date(`${date}T00:00:00Z`);
+  value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
+}
+
+/**
+ * 返回日期一律由「出发日 + 天数」算出（endDate = startDate + dayCount - 1）。
+ * 老草案没有 dayCount：退回它自己的 endDate，但不允许早于出发日。
+ */
+function resolveEndDate(saved: StoredDraft): string {
+  const startDate = saved.startDate ?? '';
+  const savedDayCount = Number(saved.dayCount);
+  if (startDate && Number.isInteger(savedDayCount) && savedDayCount >= 1) {
+    return addDays(startDate, savedDayCount - 1);
+  }
+  const endDate = saved.endDate ?? '';
+  if (!startDate) return endDate;
+  if (!endDate || endDate < startDate) return startDate;
+  return endDate;
 }
 
 function restoreDraft(): boolean {
   const raw = localStorage.getItem(DRAFT_KEY);
   if (!raw) return false;
   try {
-    const saved = JSON.parse(raw) as typeof draft;
-    Object.assign(draft, {
-      destinations: saved.destinations ?? [],
-      startDate: saved.startDate ?? '',
-      endDate: saved.endDate ?? '',
-      travelers: saved.travelers ?? draft.travelers,
-      budgetAmount: saved.budgetAmount ?? '',
-      prefTags: saved.prefTags ?? draft.prefTags,
-      mustVisit: saved.mustVisit ?? [],
-    });
+    const saved = JSON.parse(raw) as StoredDraft;
+    draft.destinations = saved.destinations ?? [];
+    draft.startDate = saved.startDate ?? '';
+    draft.endDate = resolveEndDate(saved);
+    draft.travelers = {
+      adults: saved.travelers?.adults ?? draft.travelers.adults,
+      children: saved.travelers?.children ?? draft.travelers.children,
+      elders: saved.travelers?.elders ?? draft.travelers.elders,
+      relation: saved.travelers?.relation ?? draft.travelers.relation,
+    };
+    draft.budgetAmount = saved.budgetAmount ?? '';
+    draft.prefTags = saved.prefTags ?? draft.prefTags;
+    draft.mustVisit = saved.mustVisit ?? [];
+    // 老版本草案没有 anchorPlaces 字段，按空数组处理，不报错
+    draft.anchorPlaces = Array.isArray(saved.anchorPlaces) ? saved.anchorPlaces : [];
     return true;
   } catch {
     return false;
   }
 }
 
-function toCondition() {
+/** 清除只清攻略点位，其他条件保留 */
+function clearAnchors(): void {
+  draft.anchorPlaces = [];
+  persist();
+  showToast('已清除带入的攻略点位');
+}
+
+function toCondition(): Condition {
   return {
     destinations: [...draft.destinations],
     startDate: draft.startDate,
@@ -276,6 +328,8 @@ function toCondition() {
     budgetEstimated: false,
     prefs: { ...draft.prefTags },
     mustVisit: draft.mustVisit ?? [],
+    // 导入带入的锚点原样带回；mustVisit 仍交给后端从锚点派生
+    anchorPlaces: draft.anchorPlaces.length > 0 ? draft.anchorPlaces : undefined,
   };
 }
 
@@ -410,6 +464,36 @@ onMounted(async () => {
   color: var(--zl-color-primary);
   font-size: 12.5px;
   font-weight: 500;
+}
+
+/* 攻略带入提示 */
+.anchor-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 13px;
+  border-radius: 13px;
+  background: var(--zl-color-primary-bg);
+  border: 1px solid var(--zl-border);
+  color: var(--zl-color-primary);
+  font-size: 12px;
+}
+
+.anchor-banner__text {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.5;
+}
+
+.anchor-banner__clear {
+  flex: none;
+  border: none;
+  background: none;
+  padding: 0;
+  font-size: 12px;
+  color: var(--zl-text-3);
+  text-decoration: underline;
 }
 
 .form-alt span {

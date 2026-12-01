@@ -29,6 +29,8 @@ import type {
   ChatSessionDetail,
   ChatTurnResult,
   ChatMessagePayload,
+  BudgetAdjustResult,
+  GuideConfirmInput,
   GuideConfirmResult,
   GuideParseResult,
   NodeCandidate,
@@ -38,7 +40,9 @@ import type {
   TripChecklist,
   TripDetail,
   TripListEntry,
+  TripNode,
   UpdateProfileInput,
+  ValidationResult,
 } from '@zhilv/contracts';
 
 const TOKEN_KEY = 'zhilv.token';
@@ -185,12 +189,15 @@ export function updateNode(
   tripId: number,
   nodeId: number,
   input: { startTime?: string; durationMinutes?: number; costAmount?: string; name?: string; allowOverBudget?: boolean },
-): Promise<{ node: unknown; validation: unknown }> {
-  return http.patch<{ node: unknown; validation: unknown }>(`/v1/trips/${tripId}/nodes/${nodeId}`, input);
+): Promise<{ node: TripNode; validation: ValidationResult }> {
+  return http.patch<{ node: TripNode; validation: ValidationResult }>(
+    `/v1/trips/${tripId}/nodes/${nodeId}`,
+    input,
+  );
 }
 
-export function removeNode(tripId: number, nodeId: number): Promise<{ budget: { over: boolean } }> {
-  return http.del<{ budget: { over: boolean } }>(`/v1/trips/${tripId}/nodes/${nodeId}`);
+export function removeNode(tripId: number, nodeId: number): Promise<ValidationResult> {
+  return http.del<ValidationResult>(`/v1/trips/${tripId}/nodes/${nodeId}`);
 }
 
 export function fetchCandidates(tripId: number, nodeId: number): Promise<NodeCandidate[]> {
@@ -202,11 +209,26 @@ export function replaceNode(
   nodeId: number,
   poiId: number,
   allowOverBudget = false,
-): Promise<{ node: unknown; validation: unknown }> {
-  return http.post<{ node: unknown; validation: unknown }>(
+): Promise<{ node: TripNode; validation: ValidationResult }> {
+  return http.post<{ node: TripNode; validation: ValidationResult }>(
     `/v1/trips/${tripId}/nodes/${nodeId}/replace`,
     { poiId, allowOverBudget },
   );
+}
+
+/* ---------- M07 校验与超预算调整（D11–D16） ---------- */
+
+/**
+ * 实时校验：编辑节点后重新调用，拿到最新的预算与调整建议。
+ * 建议由服务端按当前节点算，不是生成时的快照（D13）。
+ */
+export function validateTrip(tripId: number): Promise<ValidationResult> {
+  return http.post<ValidationResult>(`/v1/trips/${tripId}/validate`, {});
+}
+
+/** 应用勾选的预算调整动作；服务端复核不过的进 skipped，不整体回滚 */
+export function adjustBudget(tripId: number, actionIds: string[]): Promise<BudgetAdjustResult> {
+  return http.post<BudgetAdjustResult>(`/v1/trips/${tripId}/budget-adjust`, { actionIds });
 }
 /* ---------- M05 对话 / M06 导入 ---------- */
 
@@ -226,8 +248,20 @@ export function parseGuide(text: string): Promise<GuideParseResult> {
   return http.post<GuideParseResult>('/v1/guide-imports', { text, sourceType: 'text' });
 }
 
-export function confirmGuide(importId: number, poiIds: number[]): Promise<GuideConfirmResult> {
-  return http.post<GuideConfirmResult>(`/v1/guide-imports/${importId}/confirm`, { poiIds });
+/**
+ * 链接导入：与 parseGuide 同一接口，按 sourceType 分支。
+ * `link` 可以是整段小红书分享文案，由服务端提取其中的链接（设计 07 §5.1 / §6.4）。
+ */
+export function parseGuideLink(link: string): Promise<GuideParseResult> {
+  return http.post<GuideParseResult>('/v1/guide-imports', { sourceType: 'link', link });
+}
+
+/**
+ * 确认导入：只回传用户勾选的点位 key 与用户自己补齐的条件（日期 / 天数 / 人数 / 预算必填）。
+ * 返回的 condition 已含 anchorPlaces，直接作为表单页草案。
+ */
+export function confirmGuide(importId: number, input: GuideConfirmInput): Promise<GuideConfirmResult> {
+  return http.post<GuideConfirmResult>(`/v1/guide-imports/${importId}/confirm`, input);
 }
 /* ---------- M10 协作 ---------- */
 

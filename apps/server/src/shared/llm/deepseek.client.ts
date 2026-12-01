@@ -31,8 +31,13 @@ export class DeepseekClient {
   /**
    * 需要结构化 JSON 的调用。
    * 失败重试一次；仍失败则抛出可读错误，交由上层转成 503。
+   * maxTokens 按调用方需要覆盖（攻略解析要一次吐出整篇点位，默认 1200 不够）。
    */
-  async chatJson<T>(messages: ChatMessage[], parse: (raw: unknown) => T): Promise<T> {
+  async chatJson<T>(
+    messages: ChatMessage[],
+    parse: (raw: unknown) => T,
+    options: { maxTokens?: number } = {},
+  ): Promise<T> {
     if (!this.configured) {
       throw new ServiceUnavailableException({
         code: ErrorCode.InternalError,
@@ -43,7 +48,7 @@ export class DeepseekClient {
     let lastError = '';
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
-        const raw = await this.request(messages);
+        const raw = await this.request(messages, options.maxTokens ?? 1200);
         return parse(raw);
       } catch (error) {
         lastError = (error as Error).message;
@@ -58,7 +63,7 @@ export class DeepseekClient {
     });
   }
 
-  private async request(messages: ChatMessage[]): Promise<unknown> {
+  private async request(messages: ChatMessage[], maxTokens: number): Promise<unknown> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 25_000);
     try {
@@ -72,7 +77,7 @@ export class DeepseekClient {
           model: this.model,
           messages,
           temperature: 0.2,
-          max_tokens: 1200,
+          max_tokens: maxTokens,
           response_format: { type: 'json_object' },
         }),
         signal: controller.signal,

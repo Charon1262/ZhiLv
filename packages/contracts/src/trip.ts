@@ -3,6 +3,7 @@
  */
 
 import { z } from 'zod';
+import type { BudgetBreakdown } from './models';
 
 export const conditionSchema = z
   .object({
@@ -26,6 +27,28 @@ export const conditionSchema = z
       })
       .optional(),
     mustVisit: z.array(z.number().int()).max(20).optional(),
+    /** 攻略导入带来的锚点（M06）；表单/对话入口不传 */
+    anchorPlaces: z
+      .array(
+        z.object({
+          poiId: z.number().int().positive().nullable(),
+          name: z.string().min(1).max(128),
+          type: z.enum(['sight', 'food', 'stay']),
+          cityCode: z.string().min(1).max(32),
+          dayIndex: z.number().int().min(1).max(15).nullable(),
+          orderIndex: z.number().int().min(0).max(200),
+          suggestedMinutes: z.number().int().min(0).max(600).nullable(),
+          estimatedCost: z
+            .string()
+            .regex(/^\d+(\.\d{1,2})?$/)
+            .nullable(),
+          verified: z.boolean(),
+        }),
+      )
+      .max(30)
+      .optional(),
+    /** 攻略导入记录 id，生成成功后由服务端回填关联行程 */
+    guideImportId: z.number().int().positive().optional(),
   })
   .refine((value) => value.dayCount >= value.destinations.length, {
     message: '天数不能少于目的地数量',
@@ -107,6 +130,8 @@ export interface BudgetValidation {
   requiresConcession: boolean;
   spent: string;
   budget: string;
+  /** 四类目拆分，与 BudgetSummary.breakdown 同口径 */
+  breakdown: BudgetBreakdown;
 }
 
 export interface TimeConflict {
@@ -115,9 +140,56 @@ export interface TimeConflict {
   minutes: number;
 }
 
+/* ---------- M07 超预算调整建议（取代自动降档） ---------- */
+
+export type BudgetAdjustType =
+  | 'remove_node'
+  | 'downgrade_stay'
+  | 'downgrade_food'
+  | 'change_transport';
+
+/**
+ * 一条可勾选的预算调整建议。
+ * id 用确定性编码（remove:node:815 / stay:19-27 / food:<dayId>:19-27 / transport:818:地铁），
+ * 不落库，应用时按编码重新解析并复核。
+ */
+export interface BudgetAdjustOption {
+  id: string;
+  type: BudgetAdjustType;
+  title: string;
+  detail: string;
+  savingAmount: string;
+  affectedNodeIds: number[];
+  /** 是否影响其他天（BR-13 影响面标注） */
+  affectsOtherDays: boolean;
+  /** 是否涉及攻略点位 */
+  isAnchor: boolean;
+}
+
+export const budgetAdjustSchema = z.object({
+  actionIds: z
+    .array(z.string().min(1).max(64))
+    .min(1, '请至少选择一项调整')
+    .max(12, '一次最多应用 12 项调整'),
+});
+
+export type BudgetAdjustInput = z.infer<typeof budgetAdjustSchema>;
+
+export interface BudgetAdjustResult {
+  applied: string[];
+  skipped: Array<{ id: string; reason: string }>;
+  /** 本次实际节省金额 */
+  saving: string;
+  validation: ValidationResult;
+}
+
 export interface ValidationResult {
   budget: BudgetValidation;
   timeConflict: TimeConflict;
+  /** 仅在超支时返回，实时计算，非生成时的快照 */
+  budgetOptions?: BudgetAdjustOption[];
+  /** 建议默认勾选的动作 */
+  recommendedOptionIds?: string[];
 }
 
 export interface TripChangeEntry {

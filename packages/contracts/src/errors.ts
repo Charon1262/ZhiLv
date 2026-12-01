@@ -28,6 +28,9 @@ export const ErrorCode = {
   MemberCannotEditBudget: 12005,
   ProposalInvalid: 12006,
   InvitationInvalid: 12007,
+  GuideParseFailed: 12008,
+  /** 链接导入：输入合法但该笔记内容不可用（已删除 / token 失效 / 无正文 / 抓取失败） */
+  GuideLinkUnavailable: 12009,
 
   // 旅行服务 13000-13999
   FavoriteTargetMissing: 13001,
@@ -64,6 +67,8 @@ export const ErrorMessage: Record<number, string> = {
   [ErrorCode.MemberCannotEditBudget]: '仅创建者可修改预算与出行条件',
   [ErrorCode.ProposalInvalid]: '提案不存在或已失效',
   [ErrorCode.InvitationInvalid]: '邀请码无效、已过期或人数已满',
+  [ErrorCode.GuideParseFailed]: '解析服务暂不可用，请稍后重试',
+  [ErrorCode.GuideLinkUnavailable]: '链接内容暂时无法读取，请改用粘贴正文导入',
   [ErrorCode.FavoriteTargetMissing]: '收藏对象不存在',
   [ErrorCode.ExportFailed]: '导出失败，请重试',
   [ErrorCode.ContentOffline]: '内容已下架',

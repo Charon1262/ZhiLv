@@ -6,6 +6,7 @@ import { GuideModule } from './import/guide.module';
 import { PlanModule } from './plan.module';
 import { TaskController } from './task.controller';
 import { TripController } from './trip.controller';
+import { BudgetAdvisorService } from './budget-advisor.service';
 import { TripEditRepository } from './trip-edit.repository';
 import { TripGeneratorService } from './trip-generator.service';
 import { ChecklistService } from './checklist.service';
@@ -19,8 +20,21 @@ import { TripService } from './trip.service';
 @Module({
   imports: [ContentModule, PlanModule, ChatModule, GuideModule, CollabModule],
   controllers: [TripController, TaskController],
-  providers: [TripRepository, TripEditRepository, TripService, TripGeneratorService, ChecklistService],
-  // 导出仓储是为了让外层的 AI 提案模块复用同一套读写实现，避免重复 SQL
-  exports: [TripService, TripGeneratorService, TripRepository, TripEditRepository],
+  providers: [
+    TripRepository,
+    TripEditRepository,
+    TripService,
+    TripGeneratorService,
+    ChecklistService,
+    BudgetAdvisorService,
+  ],
+  // 导出仓储与预算建议是为了让外层（AI 提案、方案页）复用同一套读写与建议实现，避免重复 SQL
+  exports: [
+    TripService,
+    TripGeneratorService,
+    TripRepository,
+    TripEditRepository,
+    BudgetAdvisorService,
+  ],
 })
 export class PlanningModule {}

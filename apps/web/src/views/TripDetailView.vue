@@ -29,14 +29,11 @@
               <td class="nowrap">{{ node.startTime }}–{{ node.endTime }}</td>
               <td>
                 {{ node.name }}
+                <span v-if="nodeFlag(node)" class="print-doc__flag">{{ nodeFlag(node) }}</span>
                 <span v-if="node.timeConfidence === 'estimate'" class="print-doc__flag">时间估算</span>
               </td>
               <td>{{ typeText(node.nodeType) }}</td>
-              <td>
-                {{ node.transport && node.transport.minutes > 0
-                  ? `${node.transport.mode} ${node.transport.minutes}分`
-                  : '—' }}
-              </td>
+              <td class="nowrap">{{ printTransport(node) }}</td>
               <td class="nowrap">
                 {{ Number(node.costAmount) > 0 ? `¥${node.costAmount}` : '免费' }}
               </td>
@@ -140,12 +137,12 @@
         <span v-if="trip.status === 'draft'" class="badge badge--muted">草稿</span>
       </div>
 
-      <!-- 预算 -->
+      <!-- 预算：合计 + 四类目（D16） -->
       <section class="zl-card budget-card">
         <div class="budget-top">
           <div>
             <p class="tiny">已用 / 预算</p>
-            <p class="budget-used">¥{{ trip.budget.spent }}</p>
+            <p :class="['budget-used', budgetOver ? 'is-over' : '']">¥{{ trip.budget.spent }}</p>
           </div>
           <div class="budget-right">
             <p class="tiny">{{ budgetOver ? '超出' : '剩余' }}</p>
@@ -161,7 +158,16 @@
             :style="{ width: usedPercent + '%' }"
           />
         </div>
+        <div class="breakdown">
+          <div v-for="item in budgetBreakdown" :key="item.key" class="breakdown__cell">
+            <span class="breakdown__k">{{ item.label }}</span>
+            <span class="breakdown__v">¥{{ item.value }}</span>
+          </div>
+        </div>
         <p class="tiny">总预算 ¥{{ trip.budget.amount }} · 出行 {{ travelersText }}</p>
+        <p v-if="budgetOver" class="tiny budget-over-tip">
+          超出 ¥{{ overAmount }}，可在下方「预算调整」里勾选要省的项
+        </p>
       </section>
 
       <!-- 行前准备清单 -->
@@ -215,6 +221,56 @@
         </div>
       </section>
 
+      <!-- 超预算：预算调整（D12/D13，数据来自实时校验接口，不是生成时的快照） -->
+      <section v-if="showAdjustPanel" class="zl-card adjust-card">
+        <div class="adjust-head">
+          <van-icon name="balance-o" size="15" />
+          <div class="adjust-head__main">
+            <p class="adjust-title">预算调整</p>
+            <p class="tiny">已超出 ¥{{ overAmount }}，勾选要应用的调整项，由你决定怎么省</p>
+          </div>
+        </div>
+
+        <p v-if="validationLoading" class="zl-muted adjust-loading">正在计算可调整项…</p>
+
+        <div v-for="group in adjustGroups" :key="group.type" class="adjust-group">
+          <p class="adjust-group__label">{{ group.label }}</p>
+          <div
+            v-for="option in group.options"
+            :key="option.id"
+            class="adjust-row"
+            @click="toggleOption(option.id)"
+          >
+            <van-checkbox :model-value="selectedOptionIds.includes(option.id)" />
+            <div class="adjust-row__body">
+              <p class="adjust-row__title">
+                <span class="adjust-row__name">{{ option.title }}</span>
+                <span class="adjust-row__saving">省 ¥{{ moneyText(option.savingAmount) }}</span>
+              </p>
+              <p class="tiny">{{ option.detail }}</p>
+              <p v-if="option.affectsOtherDays || option.isAnchor" class="adjust-row__tags">
+                <span v-if="option.affectsOtherDays" class="adjust-tag">影响其他天</span>
+                <span v-if="option.isAnchor" class="adjust-tag adjust-tag--anchor">来自攻略</span>
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div class="adjust-foot">
+          <span class="adjust-foot__sum">已选 {{ selectedOptionIds.length }} 项，可省 ¥{{ selectedSaving }}</span>
+          <van-button
+            size="small"
+            type="primary"
+            :loading="adjusting"
+            :disabled="selectedOptionIds.length === 0"
+            @click="applyAdjust"
+          >
+            应用调整
+          </van-button>
+        </div>
+        <p class="tiny adjust-hint">应用后仍超支可以继续调整；也可以保留当前方案，按硬约束如实标出超出额。</p>
+      </section>
+
       <!-- 当天时间轴 -->
       <section v-if="activeDayData" class="timeline">
         <div class="timeline__head">
@@ -252,6 +308,12 @@
             <div class="tl-body">
               <div class="tl-head">
                 <h3 class="tl-name">{{ node.name }}</h3>
+                <span
+                  v-if="nodeFlag(node)"
+                  :class="['tl-source', node.isPendingInfo ? 'tl-source--pending' : '']"
+                >
+                  {{ nodeFlag(node) }}
+                </span>
                 <span v-if="node.timeConfidence === 'estimate'" class="tl-flag">时间估算</span>
               </div>
 
@@ -393,9 +455,12 @@
               {{ typeText(detailNode.nodeType) }} · 预计 {{ detailNode.durationMinutes }} 分钟
             </p>
           </div>
-          <span :class="['badge', detailNode.timeConfidence === 'estimate' ? 'badge--warn' : '']">
-            {{ detailNode.timeConfidence === 'estimate' ? '时间为预估' : '时间可核实' }}
-          </span>
+          <div class="node-detail__badges">
+            <span :class="['badge', detailNode.timeConfidence === 'estimate' ? 'badge--warn' : '']">
+              {{ detailNode.timeConfidence === 'estimate' ? '时间为预估' : '时间可核实' }}
+            </span>
+            <span v-if="nodeFlag(detailNode)" class="badge badge--info">{{ nodeFlag(detailNode) }}</span>
+          </div>
         </div>
 
         <div class="kv">
@@ -404,7 +469,9 @@
         </div>
         <div v-if="detailNode.transport && detailNode.transport.minutes > 0" class="kv">
           <span class="kv__k">交通</span>
-          <span class="kv__v">{{ detailNode.transport.mode }} {{ detailNode.transport.minutes }} 分钟</span>
+          <span class="kv__v">
+            {{ detailNode.transport.mode }} {{ detailNode.transport.minutes }} 分钟 · ¥{{ moneyText(detailNode.transportCost) }}
+          </span>
         </div>
         <div class="kv">
           <span class="kv__k">费用</span>
@@ -416,6 +483,10 @@
           <span class="kv__k">推荐理由</span>
           <span class="kv__v">{{ detailNode.reasonText }}</span>
         </div>
+
+        <p v-if="detailNode.sourceType === 'guide'" class="node-detail__source">
+          名称与时长来自你导入的攻略，时间由系统推算。
+        </p>
 
         <p class="node-detail__hint">
           想调整这个节点？先点下方「编辑行程」进入编辑模式。
@@ -542,6 +613,8 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { showConfirmDialog, showToast } from 'vant';
 import type {
+  BudgetAdjustOption,
+  BudgetAdjustType,
   DestinationItem,
   InvitationInfo,
   NodeCandidate,
@@ -552,8 +625,10 @@ import type {
   TripChecklist,
   TripMemberInfo,
   TripNode,
+  ValidationResult,
 } from '@zhilv/contracts';
 import {
+  adjustBudget,
   applyProposal,
   confirmTrip,
   createInvitation,
@@ -576,6 +651,7 @@ import {
   transferOwner,
   updateChecklistItem,
   updateNode,
+  validateTrip,
 } from '@/api/http';
 
 const route = useRoute();
@@ -671,6 +747,108 @@ const usedPercent = computed(() => {
   return Math.min(100, Math.round((spent / amount) * 100));
 });
 
+/* ---------- 预算四类目与超预算调整（D12–D16） ---------- */
+
+const validation = ref<ValidationResult | null>(null);
+const validationLoading = ref(false);
+const selectedOptionIds = ref<string[]>([]);
+const adjusting = ref(false);
+
+const ADJUST_TYPE_LABELS: Record<BudgetAdjustType, string> = {
+  remove_node: '删节点',
+  downgrade_stay: '住宿降档',
+  downgrade_food: '餐标下调',
+  change_transport: '交通方式',
+};
+
+const budgetBreakdown = computed(() => {
+  // 迁移前的行程可能没有 breakdown，缺省按 0 展示，不让页面崩
+  const breakdown = trip.value?.budget.breakdown;
+  return [
+    { key: 'sight', label: '门票', value: breakdown?.sight ?? '0.00' },
+    { key: 'food', label: '餐饮', value: breakdown?.food ?? '0.00' },
+    { key: 'stay', label: '住宿', value: breakdown?.stay ?? '0.00' },
+    { key: 'transport', label: '交通', value: breakdown?.transport ?? '0.00' },
+  ];
+});
+
+const budgetOptions = computed<BudgetAdjustOption[]>(() => validation.value?.budgetOptions ?? []);
+
+/** 未超支、或服务端没给建议时不留空壳面板 */
+const showAdjustPanel = computed(() => budgetOver.value && budgetOptions.value.length > 0);
+
+const adjustGroups = computed(() => {
+  const order: BudgetAdjustType[] = ['remove_node', 'downgrade_stay', 'downgrade_food', 'change_transport'];
+  return order
+    .map((type) => ({
+      type,
+      label: ADJUST_TYPE_LABELS[type],
+      options: budgetOptions.value.filter((option) => option.type === type),
+    }))
+    .filter((group) => group.options.length > 0);
+});
+
+const selectedSaving = computed(() => {
+  const total = selectedOptionIds.value.reduce((sum, id) => {
+    const option = budgetOptions.value.find((item) => item.id === id);
+    return sum + Number(option?.savingAmount ?? 0);
+  }, 0);
+  return moneyText(total);
+});
+
+/** 每次拿到新建议都回到默认勾选（省钱最多且不影响其他天），换掉已失效的旧 id */
+function syncRecommendedSelection(): void {
+  const available = new Set(budgetOptions.value.map((option) => option.id));
+  selectedOptionIds.value = (validation.value?.recommendedOptionIds ?? []).filter((id) =>
+    available.has(id),
+  );
+}
+
+async function loadValidation(): Promise<void> {
+  validationLoading.value = true;
+  try {
+    validation.value = await validateTrip(tripId.value);
+    syncRecommendedSelection();
+  } catch (err) {
+    validation.value = null;
+    selectedOptionIds.value = [];
+    showToast((err as Error).message);
+  } finally {
+    validationLoading.value = false;
+  }
+}
+
+function toggleOption(optionId: string): void {
+  const index = selectedOptionIds.value.indexOf(optionId);
+  if (index >= 0) selectedOptionIds.value.splice(index, 1);
+  else selectedOptionIds.value.push(optionId);
+}
+
+async function applyAdjust(): Promise<void> {
+  if (selectedOptionIds.value.length === 0) {
+    showToast('请先勾选要应用的调整');
+    return;
+  }
+  adjusting.value = true;
+  try {
+    const result = await adjustBudget(tripId.value, [...selectedOptionIds.value]);
+    // 行程与校验都要刷新：校验结果里的建议是实时算的，不是生成时的快照
+    await load();
+    const notes: string[] = [];
+    if (result.skipped.length > 0) notes.push(`${result.skipped.length} 项已失效`);
+    if (Number(overAmount.value) > 0) notes.push(`仍超出 ¥${overAmount.value}`);
+    showToast(
+      notes.length > 0
+        ? `已调整，节省 ¥${result.saving}（${notes.join('，')}）`
+        : `已调整，节省 ¥${result.saving}`,
+    );
+  } catch (err) {
+    showToast((err as Error).message);
+  } finally {
+    adjusting.value = false;
+  }
+}
+
 function statusText(status: string): string {
   const map: Record<string, string> = {
     draft: '草稿',
@@ -764,6 +942,28 @@ function costText(node: TripNode): string {
   return value > 0 ? `¥${value}` : '免费';
 }
 
+/** 金额展示去掉无意义的小数尾巴：0.00 → 0，12.50 → 12.50 */
+function moneyText(value: string | number | null | undefined): string {
+  const amount = Number(value ?? 0);
+  if (!Number.isFinite(amount)) return '0';
+  return Number.isInteger(amount) ? String(amount) : amount.toFixed(2);
+}
+
+/** 攻略点位标识：未核实的更明确标出来（D8 / D14） */
+function nodeFlag(node: TripNode): string {
+  if (node.isPendingInfo) return '来自攻略 · 未核实';
+  if (node.sourceType === 'guide') return '来自攻略';
+  return '';
+}
+
+/** 打印表格里的交通列：与页面同口径 */
+function printTransport(node: TripNode): string {
+  const transport = node.transport;
+  const cost = `¥${moneyText(node.transportCost)}`;
+  if (!transport || transport.minutes <= 0) return Number(node.transportCost ?? 0) > 0 ? cost : '—';
+  return `${transport.mode} ${transport.minutes}分 · ${cost}`;
+}
+
 /** 从开始时间推断时段，不额外编造数据 */
 function slotText(node: TripNode): string {
   const hour = Number((node.startTime ?? '09:00').slice(0, 2));
@@ -779,12 +979,13 @@ function commuteText(node: TripNode): string {
   return `${transport.mode} ${transport.minutes}分`;
 }
 
-/** 卡片副标题里的交通描述 */
+/** 卡片副行的交通描述：方式 + 耗时 + 费用，例如「步行 15 分钟 · ¥0」 */
 function approachText(node: TripNode): string {
   const transport = node.transport;
-  if (!transport || transport.minutes <= 0) return '出发点';
-  if (transport.minutes <= 20) return '步行可达';
-  return `${transport.mode}前往`;
+  const cost = Number(node.transportCost ?? 0);
+  const costLabel = `¥${moneyText(node.transportCost)}`;
+  if (!transport || transport.minutes <= 0) return cost > 0 ? costLabel : '出发点';
+  return `${transport.mode} ${transport.minutes} 分钟 · ${costLabel}`;
 }
 
 const checklistPercent = computed(() => {
@@ -841,6 +1042,8 @@ async function load(): Promise<void> {
     destinations.value = destinationList;
     activeDay.value = detail.days[0]?.id ?? null;
     void loadChecklist();
+    // 校验与预算建议实时拉取：任何节点编辑后 load() 都会刷新，避免用生成时的快照
+    await loadValidation();
   } catch (err) {
     error.value = `行程加载失败：${(err as Error).message}`;
   } finally {
@@ -927,9 +1130,9 @@ async function onNodeAction(action: { value: string }): Promise<void> {
     }
     busy.value = true;
     try {
-      const validation = await removeNode(tripId.value, node.id);
+      const removed = await removeNode(tripId.value, node.id);
       await load();
-      showToast(validation.budget.over ? '已删除，注意预算已超' : '已删除');
+      showToast(removed.budget.over ? '已删除，注意预算已超' : '已删除');
     } catch (err) {
       showToast((err as Error).message);
     } finally {
@@ -1183,6 +1386,7 @@ onMounted(async () => {
   .edit-banner,
   .notice,
   .report-card,
+  .adjust-card,
   .checklist-card,
   .timeline,
   .timeline__head,
@@ -1707,6 +1911,22 @@ onMounted(async () => {
   font-size: 9.5px;
 }
 
+/* 攻略点位标识 */
+.tl-source {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: var(--zl-radius-full);
+  background: var(--zl-color-primary-bg);
+  color: var(--zl-color-primary);
+  font-size: 9.5px;
+  white-space: nowrap;
+}
+
+.tl-source--pending {
+  background: var(--zl-bg-page);
+  color: var(--zl-color-warning);
+}
+
 .tl-sub {
   margin: 0 0 5px;
   font-size: 11px;
@@ -1818,6 +2038,21 @@ onMounted(async () => {
 
 .node-detail__head .sheet__title {
   margin-bottom: 2px;
+}
+
+.node-detail__badges {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--zl-space-1);
+  flex: none;
+}
+
+.node-detail__source {
+  margin: var(--zl-space-3) 0 0;
+  font-size: var(--zl-font-xs);
+  color: var(--zl-text-3);
+  line-height: 1.6;
 }
 
 .node-detail__actions {
@@ -1984,6 +2219,10 @@ onMounted(async () => {
   font-weight: 700;
 }
 
+.budget-used.is-over {
+  color: var(--zl-color-danger);
+}
+
 .budget-rest {
   margin: 2px 0 0;
   font-size: 15px;
@@ -1993,6 +2232,154 @@ onMounted(async () => {
 
 .budget-rest.is-over {
   color: var(--zl-color-danger);
+}
+
+/* 四类目 */
+.breakdown {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--zl-space-2);
+  margin-bottom: var(--zl-space-2);
+  padding: var(--zl-space-2) 0;
+  border-top: 1px dashed var(--zl-border);
+}
+
+.breakdown__cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.breakdown__k {
+  font-size: 10px;
+  color: var(--zl-text-3);
+}
+
+.breakdown__v {
+  font-size: var(--zl-font-xs);
+  font-weight: 600;
+  color: var(--zl-text-1);
+}
+
+.budget-over-tip {
+  margin-top: var(--zl-space-1);
+  color: var(--zl-color-danger);
+}
+
+/* ---------- 预算调整面板 ---------- */
+.adjust-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--zl-space-2);
+  margin-bottom: var(--zl-space-3);
+  color: var(--zl-color-danger);
+}
+
+.adjust-head__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.adjust-title {
+  margin: 0 0 2px;
+  font-size: var(--zl-font-md);
+  font-weight: 600;
+  color: var(--zl-text-1);
+}
+
+.adjust-loading {
+  margin: 0 0 var(--zl-space-2);
+}
+
+.adjust-group + .adjust-group {
+  margin-top: var(--zl-space-3);
+}
+
+.adjust-group__label {
+  margin: 0 0 var(--zl-space-1);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  color: var(--zl-text-3);
+}
+
+.adjust-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--zl-space-2);
+  padding: var(--zl-space-2) 0;
+  border-bottom: 1px solid var(--zl-border);
+}
+
+.adjust-row:last-child {
+  border-bottom: none;
+}
+
+.adjust-row__body {
+  flex: 1;
+  min-width: 0;
+}
+
+.adjust-row__title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--zl-space-2);
+  margin: 0 0 2px;
+}
+
+.adjust-row__name {
+  font-size: var(--zl-font-sm);
+  font-weight: 600;
+  color: var(--zl-text-1);
+}
+
+.adjust-row__saving {
+  flex: none;
+  font-size: var(--zl-font-sm);
+  font-weight: 600;
+  color: var(--zl-color-primary);
+}
+
+.adjust-row__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--zl-space-1);
+  margin: 4px 0 0;
+}
+
+.adjust-tag {
+  padding: 1px 6px;
+  border-radius: var(--zl-radius-full);
+  background: var(--zl-bg-page);
+  color: var(--zl-text-2);
+  font-size: 9.5px;
+}
+
+.adjust-tag--anchor {
+  background: var(--zl-color-primary-bg);
+  color: var(--zl-color-primary);
+}
+
+.adjust-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--zl-space-2);
+  margin-top: var(--zl-space-3);
+  padding-top: var(--zl-space-3);
+  border-top: 1px solid var(--zl-border);
+}
+
+.adjust-foot__sum {
+  font-size: var(--zl-font-xs);
+  color: var(--zl-text-2);
+}
+
+.adjust-hint {
+  margin-top: var(--zl-space-2);
+  line-height: 1.6;
 }
 
 .tiny {

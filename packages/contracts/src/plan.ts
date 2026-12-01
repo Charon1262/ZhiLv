@@ -2,6 +2,7 @@
  * 规划输入（M04）契约：表单可选项与条件草稿。
  */
 
+import type { AnchorPlace } from './models';
 import type { PrefTags } from './profile';
 
 export interface PlanDestinationOption {
@@ -51,4 +52,6 @@ export interface PlanDraft {
   prefTags: PrefTags;
   /** 攻略导入或对话里明确要去的点位（M06） */
   mustVisit?: number[];
+  /** 攻略导入带来的锚点；再次生成时按攻略顺序排入 */
+  anchorPlaces?: AnchorPlace[];
 }

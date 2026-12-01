@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { Condition, ConstraintReport, MemberRole } from '@zhilv/contracts';
+import type { Condition, ConstraintReport, MemberRole, NodeSource } from '@zhilv/contracts';
 import type { PoolClient } from 'pg';
 import { DbService } from '../../shared/db/db.module';
 
@@ -11,10 +11,16 @@ export interface PlannedNode {
   endTime: string;
   durationMinutes: number;
   costAmount: string;
+  /** 到这一站的交通费用（06 §10.1 费率表算出，D15） */
+  transportCost: string;
   transportMode: string | null;
   transportMinutes: number | null;
   timeConfidence: 'verified' | 'estimate';
   reasonText: string | null;
+  /** system=系统排的点位；guide=攻略锚点（06 §9.4） */
+  sourceType: NodeSource;
+  /** 未核实锚点占位：价格与时间都是估算，页面标「待补全」 */
+  isPendingInfo: boolean;
 }
 
 export interface PlannedDay {
@@ -42,7 +48,8 @@ export interface TripGraph {
   report: ConstraintReport;
 }
 
-interface TripRow {
+/** 行程主表行；预算建议服务也要读，故导出 */
+export interface TripRow {
   id: number;
   owner_id: number;
   title: string;
@@ -60,7 +67,7 @@ interface TripRow {
   created_at: Date;
 }
 
-interface SegmentRow {
+export interface SegmentRow {
   id: number;
   city_code: string;
   city_name: string;
@@ -69,7 +76,7 @@ interface SegmentRow {
   end_date: Date;
 }
 
-interface DayRow {
+export interface DayRow {
   id: number;
   day_index: number;
   trip_date: string;
@@ -78,7 +85,7 @@ interface DayRow {
   day_cost: string;
 }
 
-interface NodeRow {
+export interface NodeRow {
   id: number;
   trip_day_id: number;
   seq: number;
@@ -89,6 +96,7 @@ interface NodeRow {
   end_time: string | null;
   duration_minutes: number | null;
   cost_amount: string;
+  transport_cost: string;
   transport_mode: string | null;
   transport_minutes: number | null;
   time_confidence: string;
@@ -168,9 +176,9 @@ export class TripRepository {
           await client.query(
             `insert into trip_node (trip_id, trip_day_id, seq, node_type, poi_id, name,
                                     start_time, end_time, duration_minutes, cost_amount,
-                                    transport_mode, transport_minutes, time_confidence,
-                                    reason_text, source_type)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'system')`,
+                                    transport_cost, transport_mode, transport_minutes,
+                                    time_confidence, reason_text, source_type, is_pending_info)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
             [
               tripId,
               dayId,
@@ -182,10 +190,13 @@ export class TripRepository {
               node.endTime,
               node.durationMinutes,
               node.costAmount,
+              node.transportCost,
               node.transportMode,
               node.transportMinutes,
               node.timeConfidence,
               node.reasonText,
+              node.sourceType,
+              node.isPendingInfo,
             ],
           );
         }
@@ -193,6 +204,17 @@ export class TripRepository {
 
       return tripId;
     });
+  }
+
+  /**
+   * 生成成功后把行程回填到攻略导入记录（§11.2）。
+   * 写失败不影响行程本身：记录关联是辅助信息，失败只记日志交给上层。
+   */
+  async linkGuideImport(importId: number, tripId: number): Promise<void> {
+    await this.db.query(`update guide_import set trip_id = $2 where id = $1 and trip_id is null`, [
+      importId,
+      tripId,
+    ]);
   }
 
   async findTrip(tripId: number): Promise<TripRow | null> {
@@ -228,7 +250,7 @@ export class TripRepository {
     const { rows } = await this.db.query(
       `select n.id, n.trip_day_id, n.seq, n.node_type, n.poi_id, n.name,
               n.start_time, n.end_time, n.duration_minutes, n.cost_amount,
-              n.transport_mode, n.transport_minutes, n.time_confidence,
+              n.transport_cost, n.transport_mode, n.transport_minutes, n.time_confidence,
               n.reason_text, n.source_type, n.is_pending_info,
               p.cover_url, p.open_hours, p.address, p.avg_cost::text as avg_cost,
               coalesce(
@@ -272,7 +294,7 @@ export class TripRepository {
   async listTripsOfUser(userId: number, limit: number) {
     const { rows } = await this.db.query(
       `select t.id, t.title, t.status, t.start_date, t.end_date, t.day_count, t.budget_amount,
-              coalesce((select sum(n.cost_amount) from trip_node n where n.trip_id = t.id), 0)::text as spent,
+              coalesce((select sum(n.cost_amount + n.transport_cost) from trip_node n where n.trip_id = t.id), 0)::text as spent,
               (select string_agg(distinct td.city_label, ' · ') from trip_day td where td.trip_id = t.id) as cities
          from trip t
         where t.status <> 'deleted'
@@ -318,7 +340,7 @@ export class TripRepository {
   async listRecentTrips(userId: number, limit: number) {
     const { rows } = await this.db.query(
       `select t.id, t.title, t.status, t.start_date, t.day_count, t.budget_amount,
-              coalesce((select sum(n.cost_amount) from trip_node n where n.trip_id = t.id), 0)::text as spent
+              coalesce((select sum(n.cost_amount + n.transport_cost) from trip_node n where n.trip_id = t.id), 0)::text as spent
          from trip t
         where t.status <> 'deleted'
           and (t.owner_id = $1 or exists (

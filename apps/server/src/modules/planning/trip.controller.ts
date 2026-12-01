@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common';
 import { ErrorCode } from '@zhilv/contracts';
 import type {
+  BudgetAdjustResult,
   GenerateAccepted,
   NodeCandidate,
   TripChangeEntry,
@@ -25,6 +26,7 @@ import type {
   ValidationResult,
 } from '@zhilv/contracts';
 import {
+  budgetAdjustSchema,
   generateTripSchema,
   replaceNodeSchema,
   updateNodeSchema,
@@ -182,7 +184,7 @@ export class TripController {
     return this.trips.listChanges(tripId, user.id);
   }
 
-  /** 编辑后校验：预算与时间冲突 */
+  /** 编辑后校验：预算与时间冲突；超支时带实时调整建议 */
   @Post(':id/validate')
   @HttpCode(200)
   validate(
@@ -190,6 +192,21 @@ export class TripController {
     @Param('id', ParseIntPipe) tripId: number,
   ): Promise<ValidationResult> {
     return this.trips.validate(tripId, user.id);
+  }
+
+  /**
+   * 应用超预算调整（06 §13.4）：勾选建议后执行，写变更记录并返回最新校验结果。
+   * 请求体只允许动作编码，服务端逐个复核，失效的进 skipped。
+   */
+  @Post(':id/budget-adjust')
+  @HttpCode(200)
+  async budgetAdjust(
+    @CurrentUser() user: { id: number },
+    @Param('id', ParseIntPipe) tripId: number,
+    @Body() body: unknown,
+  ): Promise<BudgetAdjustResult> {
+    const input = parseOrThrow(budgetAdjustSchema, body);
+    return this.trips.applyBudgetAdjust(tripId, user.id, input.actionIds);
   }
 
   /** 修改节点 */

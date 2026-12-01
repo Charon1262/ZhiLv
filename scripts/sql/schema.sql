@@ -247,6 +247,8 @@ CREATE TABLE public.guide_import (
     source_type character varying(16) NOT NULL,
     char_count integer DEFAULT 0 NOT NULL,
     extracted jsonb DEFAULT '[]'::jsonb NOT NULL,
+    city_guess jsonb DEFAULT '[]'::jsonb NOT NULL,
+    day_count_guess smallint,
     accepted_count smallint DEFAULT 0 NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT ck_guide_source CHECK (((source_type)::text = ANY ((ARRAY['text'::character varying, 'link'::character varying])::text[])))
@@ -522,7 +524,7 @@ CREATE TABLE public.trip_change_log (
     after_data jsonb,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT ck_change_source CHECK (((source)::text = ANY ((ARRAY['manual'::character varying, 'assistant'::character varying])::text[]))),
-    CONSTRAINT ck_change_type CHECK (((change_type)::text = ANY ((ARRAY['node_add'::character varying, 'node_remove'::character varying, 'node_replace'::character varying, 'node_move'::character varying, 'node_time'::character varying, 'condition_change'::character varying, 'member_change'::character varying, 'owner_transfer'::character varying, 'archive'::character varying, 'ai_proposal'::character varying])::text[])))
+    CONSTRAINT ck_change_type CHECK (((change_type)::text = ANY ((ARRAY['node_add'::character varying, 'node_remove'::character varying, 'node_replace'::character varying, 'node_move'::character varying, 'node_time'::character varying, 'condition_change'::character varying, 'member_change'::character varying, 'owner_transfer'::character varying, 'archive'::character varying, 'ai_proposal'::character varying, 'budget_adjust'::character varying])::text[])))
 );
 ALTER TABLE public.trip_change_log ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     SEQUENCE NAME public.trip_change_log_id_seq
@@ -649,6 +651,7 @@ CREATE TABLE public.trip_node (
     end_time time without time zone,
     duration_minutes smallint,
     cost_amount numeric(10,2) DEFAULT 0 NOT NULL,
+    transport_cost numeric(10,2) DEFAULT 0 NOT NULL,
     transport_mode character varying(16),
     transport_minutes smallint,
     time_confidence character varying(16) DEFAULT 'estimate'::character varying NOT NULL,
@@ -660,6 +663,7 @@ CREATE TABLE public.trip_node (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT ck_node_confidence CHECK (((time_confidence)::text = ANY ((ARRAY['verified'::character varying, 'estimate'::character varying])::text[]))),
     CONSTRAINT ck_node_cost CHECK ((cost_amount >= (0)::numeric)),
+    CONSTRAINT ck_node_transport_cost CHECK ((transport_cost >= (0)::numeric)),
     CONSTRAINT ck_node_source CHECK (((source_type)::text = ANY ((ARRAY['system'::character varying, 'guide'::character varying, 'manual'::character varying, 'favorite'::character varying])::text[]))),
     CONSTRAINT ck_node_type CHECK (((node_type)::text = ANY ((ARRAY['sight'::character varying, 'food'::character varying, 'stay'::character varying, 'transport'::character varying])::text[])))
 );
@@ -824,6 +828,7 @@ CREATE INDEX idx_member_user ON public.trip_member USING btree (user_id, joined_
 CREATE INDEX idx_node_poi ON public.trip_node USING btree (poi_id) WHERE (poi_id IS NOT NULL);
 CREATE INDEX idx_node_trip ON public.trip_node USING btree (trip_id, trip_day_id, seq);
 CREATE INDEX idx_poi_city_type ON public.poi USING btree (destination_id, poi_type, status);
+CREATE INDEX idx_poi_source ON public.poi USING btree (source, created_at DESC);
 CREATE INDEX idx_poi_name_trgm ON public.poi USING gin (name public.gin_trgm_ops);
 CREATE INDEX idx_poi_tag_tag ON public.poi_tag USING btree (tag_id);
 CREATE INDEX idx_proposal_trip ON public.trip_proposal USING btree (trip_id, status);

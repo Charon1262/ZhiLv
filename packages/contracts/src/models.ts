@@ -19,6 +19,26 @@ export interface Prefs {
   budget?: string[];
 }
 
+/**
+ * 攻略导入带来的行程锚点（M06 → M07）。
+ * 表单与对话入口不传，保持 BR-14「三入口归一」不变。
+ */
+export interface AnchorPlace {
+  /** 核验通过并入库后有值；未核实点位为 null，按占位节点排入 */
+  poiId: number | null;
+  name: string;
+  type: 'sight' | 'food' | 'stay';
+  cityCode: string;
+  /** 攻略里明确的第几天 */
+  dayIndex: number | null;
+  /** 攻略内出现顺序 */
+  orderIndex: number;
+  suggestedMinutes: number | null;
+  estimatedCost: string | null;
+  /** 高德核验是否通过；false 时节点标「未核实」 */
+  verified: boolean;
+}
+
 /** 条件对象：表单 / 对话 / 导入三种入口统一收敛到这里 */
 export interface Condition {
   destinations: string[];
@@ -29,6 +49,10 @@ export interface Condition {
   budgetEstimated?: boolean;
   prefs?: Prefs;
   mustVisit?: number[];
+  /** 攻略锚点；表单/对话入口为空 */
+  anchorPlaces?: AnchorPlace[];
+  /** 来源是攻略导入时带上解析记录 id，生成成功后回填 guide_import.trip_id */
+  guideImportId?: number;
 }
 
 export interface ConstraintItem {
@@ -50,11 +74,20 @@ export interface ConstraintReport {
   concessions?: Array<{ at: string; by: number; detail: string }>;
 }
 
+/** 预算四类目（M07 / M08）：让用户看清钱花在哪 */
+export interface BudgetBreakdown {
+  sight: string;
+  food: string;
+  stay: string;
+  transport: string;
+}
+
 export interface BudgetSummary {
   amount: string;
   spent: string;
   remaining: string;
   isEstimated: boolean;
+  breakdown: BudgetBreakdown;
 }
 
 export interface Transport {
@@ -72,6 +105,8 @@ export interface TripNode {
   endTime?: string | null;
   durationMinutes?: number | null;
   costAmount: string;
+  /** 到这一站的交通费用（§10.1 费率表算出） */
+  transportCost: string;
   transport?: Transport | null;
   timeConfidence: TimeConfidence;
   reasonText?: string | null;

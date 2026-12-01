@@ -2,6 +2,7 @@ import { ConflictException, Injectable, Logger, NotFoundException } from '@nestj
 import { ErrorCode } from '@zhilv/contracts';
 import { AnalyticsService } from '../../shared/analytics/analytics.module';
 import type {
+  BudgetAdjustResult,
   Condition,
   ConstraintReport,
   HomeTrip,
@@ -19,6 +20,8 @@ import type {
   ValidationResult,
 } from '@zhilv/contracts';
 import type { GenerateAccepted, GenerateTripInput, TripListEntry } from '@zhilv/contracts';
+import { BudgetAdvisorService, breakdownToStrings, summarizeBudget } from './budget-advisor.service';
+import { money } from './budget.config';
 import { TripRepository } from './trip.repository';
 import { TripEditRepository, type NodeSnapshot } from './trip-edit.repository';
 import { TripGeneratorService } from './trip-generator.service';
@@ -36,6 +39,7 @@ export class TripService {
     private readonly generator: TripGeneratorService,
     private readonly tasks: TaskService,
     private readonly queue: QueueService,
+    private readonly budgetAdvisor: BudgetAdvisorService,
   ) {}
 
   /** 提交生成：立即返回 taskId，由 worker 异步执行（04 §3.3） */
@@ -105,18 +109,19 @@ export class TripService {
         startTime: trimTime(node.start_time),
         endTime: trimTime(node.end_time),
         durationMinutes: node.duration_minutes === null ? null : Number(node.duration_minutes),
-        costAmount: Number(node.cost_amount).toFixed(2),
+        costAmount: money(Number(node.cost_amount)),
+        transportCost: money(Number(node.transport_cost)),
         transport:
           node.transport_mode === null
             ? null
             : { mode: node.transport_mode, minutes: Number(node.transport_minutes ?? 0) },
         timeConfidence: node.time_confidence as TimeConfidence,
         reasonText: node.reason_text,
-      coverUrl: node.cover_url,
-      openHours: node.open_hours,
-      address: node.address,
-      avgCost: node.avg_cost,
-      tags: node.tags ?? [],
+        coverUrl: node.cover_url,
+        openHours: node.open_hours,
+        address: node.address,
+        avgCost: node.avg_cost,
+        tags: node.tags ?? [],
         sourceType: node.source_type as NodeSource,
         isPendingInfo: node.is_pending_info,
       };
@@ -131,11 +136,12 @@ export class TripService {
       date: toDateString(day.trip_date),
       cityLabel: day.city_label,
       citySegmentId: Number(day.city_segment_id),
-      dayCost: Number(day.day_cost).toFixed(2),
+      dayCost: money(Number(day.day_cost)),
       nodes: nodesByDay.get(Number(day.id)) ?? [],
     }));
 
-    const spent = nodes.reduce((sum, node) => sum + Number(node.cost_amount), 0);
+    // 预算四类目（§10.2）：spent = 门票 + 餐饮 + 住宿 + 交通
+    const totals = summarizeBudget(nodes);
     const budgetAmount = Number(trip.budget_amount);
     const myRole: MemberRole = Number(trip.owner_id) === userId ? 'owner' : 'member';
 
@@ -150,20 +156,21 @@ export class TripService {
       inputSource: trip.input_source as TripDetail['inputSource'],
       condition: trip.condition_snapshot,
       travelers: trip.travelers as unknown as TripDetail['travelers'],
-      budgetAmount: budgetAmount.toFixed(2),
-      spentAmount: spent.toFixed(2),
+      budgetAmount: money(budgetAmount),
+      spentAmount: money(totals.spent),
       budget: {
-        amount: budgetAmount.toFixed(2),
-        spent: spent.toFixed(2),
-        remaining: (budgetAmount - spent).toFixed(2),
+        amount: money(budgetAmount),
+        spent: money(totals.spent),
+        remaining: money(budgetAmount - totals.spent),
         isEstimated: trip.budget_is_estimated,
+        breakdown: breakdownToStrings(totals),
       },
       constraintReport: trip.constraint_report as ConstraintReport,
       days: mappedDays,
       members,
       myRole,
       canEdit: myRole === 'owner' && trip.status !== 'archived',
-    } as TripDetail;
+    };
   }
 
   async listTrips(userId: number): Promise<TripListEntry[]> {
@@ -449,51 +456,36 @@ export class TripService {
     };
   }
 
-  /** 校验：预算是否超、当天时间是否重叠 */
+  /**
+   * 校验：预算是否超、当天时间是否重叠。
+   * 超支时一并返回实时计算的调整建议与默认勾选项（§13.3）；未超支不返回这两个字段。
+   */
   async validate(tripId: number, userId: number): Promise<ValidationResult> {
-    const { trip } = await this.requireTrip(tripId, userId);
-    const nodes = await this.repo.listNodes(tripId);
-    const budget = Number(trip.budget_amount);
-    const spent = nodes.reduce((sum, node) => sum + Number(node.cost_amount), 0);
-    const overAmount = Math.max(spent - budget, 0);
+    await this.requireTrip(tripId, userId);
+    return this.budgetAdvisor.validate(tripId);
+  }
 
-    const byDay = new Map<number, typeof nodes>();
-    for (const node of nodes) {
-      const list = byDay.get(Number(node.trip_day_id)) ?? [];
-      list.push(node);
-      byDay.set(Number(node.trip_day_id), list);
+  /**
+   * 应用超预算调整（§10.4 / §13.4）。
+   * 成员可删节点、调餐标、换交通；住宿降档由 BudgetAdvisorService 校验创建者身份。
+   */
+  async applyBudgetAdjust(
+    tripId: number,
+    userId: number,
+    actionIds: string[],
+  ): Promise<BudgetAdjustResult> {
+    const { role } = await this.requireEditable(tripId, userId);
+    const result = await this.budgetAdvisor.apply(tripId, actionIds, { userId, role });
+
+    if (result.applied.length > 0) {
+      await this.analytics.record({
+        eventName: 'budget_adjusted',
+        userId,
+        tripId,
+        props: { applied: result.applied.length, skipped: result.skipped.length, saving: result.saving },
+      });
     }
-
-    let conflictMinutes = 0;
-    const conflictIds: number[] = [];
-    for (const list of byDay.values()) {
-      const timed = list
-        .filter((node) => node.start_time && node.end_time)
-        .sort((a, b) => String(a.start_time).localeCompare(String(b.start_time)));
-      for (let i = 1; i < timed.length; i += 1) {
-        const prevEnd = toMinutes(String(timed[i - 1].end_time));
-        const currentStart = toMinutes(String(timed[i].start_time));
-        if (prevEnd > currentStart) {
-          conflictMinutes += prevEnd - currentStart;
-          conflictIds.push(Number(timed[i - 1].id), Number(timed[i].id));
-        }
-      }
-    }
-
-    return {
-      budget: {
-        over: overAmount > 0,
-        overAmount: overAmount.toFixed(2),
-        requiresConcession: overAmount > 0,
-        spent: spent.toFixed(2),
-        budget: budget.toFixed(2),
-      },
-      timeConflict: {
-        detected: conflictMinutes > 0,
-        nodeIds: [...new Set(conflictIds)],
-        minutes: conflictMinutes,
-      },
-    };
+    return result;
   }
 
   /**
@@ -622,7 +614,8 @@ export class TripService {
       startTime: node.start_time?.slice(0, 5) ?? null,
       endTime: node.end_time?.slice(0, 5) ?? null,
       durationMinutes: node.duration_minutes === null ? null : Number(node.duration_minutes),
-      costAmount: Number(node.cost_amount).toFixed(2),
+      costAmount: money(Number(node.cost_amount)),
+      transportCost: money(Number(node.transport_cost)),
       transport:
         node.transport_mode === null
           ? null

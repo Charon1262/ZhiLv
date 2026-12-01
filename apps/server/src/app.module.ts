@@ -9,6 +9,7 @@ import { AdminAuthSharedModule } from './shared/auth/admin.guard';
 import { AuditModule } from './shared/audit/audit.module';
 import { AnalyticsModule } from './shared/analytics/analytics.module';
 import { MapModule } from './shared/map/map.module';
+import { LlmModule } from './shared/llm/llm.module';
 import { QueueModule } from './shared/queue/queue.module';
 import { StorageModule } from './shared/storage/s3.module';
 import { ProposalModule } from './modules/planning/proposal/proposal.module';
@@ -39,6 +40,7 @@ import { GovernanceModule } from './modules/governance/governance.module';
     AuditModule,
     AnalyticsModule,
     MapModule,
+    LlmModule,
     QueueModule,
     StorageModule,
     AuthModule,

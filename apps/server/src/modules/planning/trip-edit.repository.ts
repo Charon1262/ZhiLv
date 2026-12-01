@@ -13,6 +13,8 @@ export interface NodeSnapshot {
   end_time: string | null;
   duration_minutes: number | null;
   cost_amount: string;
+  /** 到这一站的交通费用，见 06 §10.1 */
+  transport_cost: string;
   transport_mode: string | null;
   transport_minutes: number | null;
   time_confidence: string;
@@ -87,7 +89,7 @@ export class TripEditRepository {
   async findNode(nodeId: number, tripId: number): Promise<NodeSnapshot | null> {
     const { rows } = await this.db.query(
       `select id, trip_day_id, node_type, poi_id, name, start_time, end_time,
-              duration_minutes, cost_amount, transport_mode, transport_minutes,
+              duration_minutes, cost_amount, transport_cost, transport_mode, transport_minutes,
               time_confidence, reason_text
          from trip_node where id = $1 and trip_id = $2`,
       [nodeId, tripId],
@@ -138,6 +140,9 @@ export class TripEditRepository {
 
   /** 用候选点位替换节点，并重算当天费用 */
   async replaceNode(nodeId: number, poi: NodeInput & { dayId: number }): Promise<void> {
+    // 这里刻意不改 transport_cost：替换只换「这一站去哪」，上一站到这一站的交通方式与耗时
+    // 仍沿用原值（见下方 recalcDayCost 口径）；需要改交通方式时由预算调整的
+    // 「交通降级」显式调用 updateNodeTransport，避免两个入口各自算一遍费率。
     await this.db.query(
       `update trip_node
           set poi_id = $2, name = $3, node_type = $4, start_time = $5::time, end_time = $6::time,
@@ -163,10 +168,25 @@ export class TripEditRepository {
     await this.recalcDayCost(poi.dayId);
   }
 
+  /** 交通降级：只改交通方式与这一段的费用（预算调整的 change_transport 动作） */
+  async updateNodeTransport(
+    nodeId: number,
+    input: { mode: string; transportCost: string },
+  ): Promise<void> {
+    await this.db.query(
+      `update trip_node
+          set transport_mode = $2, transport_cost = $3::numeric, updated_at = now()
+        where id = $1`,
+      [nodeId, input.mode, input.transportCost],
+    );
+  }
+
+  /** 当天费用与预算同口径：节点费用 + 交通费用（06 §10.2） */
   async recalcDayCost(dayId: number): Promise<void> {
     await this.db.query(
       `update trip_day
-          set day_cost = coalesce((select sum(cost_amount) from trip_node where trip_day_id = $1), 0)
+          set day_cost = coalesce(
+                (select sum(cost_amount + transport_cost) from trip_node where trip_day_id = $1), 0)
         where id = $1`,
       [dayId],
     );
@@ -175,7 +195,8 @@ export class TripEditRepository {
   async recalcAllDayCosts(tripId: number): Promise<void> {
     await this.db.query(
       `update trip_day d
-          set day_cost = coalesce((select sum(n.cost_amount) from trip_node n where n.trip_day_id = d.id), 0)
+          set day_cost = coalesce(
+                (select sum(n.cost_amount + n.transport_cost) from trip_node n where n.trip_day_id = d.id), 0)
         where d.trip_id = $1`,
       [tripId],
     );
@@ -426,7 +447,7 @@ export class TripEditRepository {
 
         const { rows: nodes } = await client.query(
           `select seq, node_type, poi_id, name, start_time, end_time, duration_minutes,
-                  cost_amount, transport_mode, transport_minutes, time_confidence,
+                  cost_amount, transport_cost, transport_mode, transport_minutes, time_confidence,
                   reason_text, source_type, is_pending_info
              from trip_node where trip_day_id = $1 order by seq`,
           [day.id],
@@ -435,9 +456,9 @@ export class TripEditRepository {
           await client.query(
             `insert into trip_node (trip_id, trip_day_id, seq, node_type, poi_id, name,
                                     start_time, end_time, duration_minutes, cost_amount,
-                                    transport_mode, transport_minutes, time_confidence,
+                                    transport_cost, transport_mode, transport_minutes, time_confidence,
                                     reason_text, source_type, is_pending_info)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
             [
               newTripId,
               newDayId,
@@ -449,6 +470,7 @@ export class TripEditRepository {
               node.end_time,
               node.duration_minutes,
               node.cost_amount,
+              node.transport_cost,
               node.transport_mode,
               node.transport_minutes,
               node.time_confidence,
