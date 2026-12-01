@@ -118,6 +118,14 @@
         </div>
       </div>
 
+      <!-- 城市天气 -->
+      <WeatherCard
+        v-if="primaryCity"
+        :city="primaryCity"
+        :trip-start-date="trip.startDate"
+        class="weather-slot"
+      />
+
       <!-- 草稿：保存为正式 -->
       <section v-if="trip.status === 'draft' && trip.myRole === 'owner'" class="zl-card save">
         <div>
@@ -611,6 +619,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import WeatherCard from '@/components/WeatherCard.vue';
 import { showConfirmDialog, showToast } from 'vant';
 import type {
   BudgetAdjustOption,
@@ -660,6 +669,8 @@ const trip = ref<TripDetail | null>(null);
 const destinations = ref<DestinationItem[]>([]);
 /** 当前展示的日子（参考样式一次只看一天） */
 const activeDay = ref<number | null>(null);
+/** 行程页天气按首个城市展示，避免多城行程卡片过多 */
+const primaryCity = computed(() => trip.value?.days?.[0]?.cityLabel ?? '');
 const coverFailed = ref(false);
 const checklist = ref<TripChecklist | null>(null);
 const checklistOpen = ref(false);
@@ -1360,6 +1371,10 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.weather-slot {
+  margin-top: var(--zl-space-3);
+}
+
 /* ================= 打印 ================= */
 .print-doc {
   display: none;

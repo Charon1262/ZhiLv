@@ -18,6 +18,9 @@
       </div>
     </header>
 
+    <!-- 城市天气 -->
+    <WeatherCard v-if="destinationId" :destination-id="destinationId" class="weather-slot" />
+
     <div v-if="tips.length > 0" class="tips">
       <p v-for="tip in tips" :key="tip.id" class="tip">
         <span class="tip__dot" />{{ tip.title }}
@@ -83,6 +86,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import WeatherCard from '@/components/WeatherCard.vue';
 import { showToast } from 'vant';
 import type { DestinationItem, PoiCard, TipCard } from '@zhilv/contracts';
 import {
@@ -194,6 +198,10 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.weather-slot {
+  margin-bottom: var(--zl-space-3);
+}
+
 /* 卡片可点：给一个轻量的可点击反馈 */
 .poi--link {
   cursor: pointer;

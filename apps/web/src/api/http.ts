@@ -19,6 +19,7 @@ import type {
   ProposalDetail,
   FavoriteItem,
   PoiCard,
+  DestinationWeather,
   PoiDetail,
   TagGroupsResponse,
   TipCard,
@@ -382,4 +383,16 @@ export function fetchDeletedTrips(): Promise<DeletedTripEntry[]> {
 
 export function restoreTrip(tripId: number): Promise<{ ok: boolean }> {
   return http.post<{ ok: boolean }>(`/v1/trips/${tripId}/restore`, {});
+}
+
+/* ---------------------------- 天气 ---------------------------- */
+
+export function fetchWeather(input: {
+  destinationId?: number;
+  city?: string;
+}): Promise<DestinationWeather> {
+  const query = input.destinationId
+    ? `destinationId=${input.destinationId}`
+    : `city=${encodeURIComponent(input.city ?? '')}`;
+  return http.get<DestinationWeather>(`/v1/weather?${query}`);
 }

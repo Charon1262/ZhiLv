@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { WeatherModule } from './shared/weather/weather.module';
 import { ConfigModule } from '@nestjs/config';
 import { validateEnv } from './config/env';
 import { DbModule } from './shared/db/db.module';
@@ -27,6 +28,7 @@ import { GovernanceModule } from './modules/governance/governance.module';
  */
 @Module({
   imports: [
+    WeatherModule,
     ConfigModule.forRoot({
       isGlobal: true,
       cache: true,
