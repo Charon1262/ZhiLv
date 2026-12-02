@@ -7,10 +7,10 @@
 
 ## 功能
 
-- **规划**：表单 / 对话 / 攻略导入三种入口，异步生成任务
+- **规划**：表单 / 对话 / 攻略导入三种入口，异步生成任务；对话由大模型理解自然语言，条件齐了直接生成
 - **行程**：逐日时间轴、节点替换删除、预算校验、AI 改一改（提案确认后才落库）
 - **协作**：邀请码加入、成员管理、所有者转让
-- **辅助**：行前准备清单、场景贴士、最近删除恢复、打印版面
+- **辅助**：城市天气（当前 + 7 天预报）、行前准备清单、场景贴士、最近删除恢复、打印版面
 - **内容**：城市与点位库、标签与理由规则、外链检测、运营看板
 
 ## 技术栈
@@ -20,6 +20,8 @@
 | 后端 | Node.js 20/22 · NestJS 10 · TypeScript（strict） |
 | 数据 | PostgreSQL 16 · Redis 7（缓存 + BullMQ）· MinIO |
 | 前端 | Vue 3 · Vite · C 端 Vant ／ 后台 Element Plus |
+| AI | DeepSeek（对话理解、攻略抽取、行程调整提案） |
+| 外部服务 | 高德（地理编码 / 路径）、Open-Meteo（天气，无需 Key） |
 | 部署 | Docker Compose · nginx 统一入口 |
 
 ## 目录结构
@@ -91,7 +93,7 @@ powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1 -App
 ## 常用命令
 
 ```powershell
-pnpm test                    # 单元测试（Vitest，41 项）
+pnpm test                    # 单元测试（Vitest，102 项）
 pnpm test:smoke              # 关键路径冒烟（需服务已启动）
 
 cd apps\server
@@ -107,7 +109,9 @@ npm run db:status            # 查看迁移状态
 
 - `scripts\gen-env.ps1` 会创建 `.env` 并生成加密密钥；已存在的 `.env` 不会被覆盖
 - `PHONE_ENC_KEY` / `PHONE_HMAC_KEY` 一经使用**不可更换**：换掉会导致手机号解不开或查不到账号
-- `AMAP_KEY` / `DEEPSEEK_API_KEY` 留空则对应能力降级，不影响主流程
+- `DEEPSEEK_API_KEY` 留空时对话回落到规则解析、AI 改一改不可用，主流程仍可走完
+- `AMAP_KEY` 留空时坐标补全与路径耗时校正降级为本地估算
+- 天气不需要 Key（Open-Meteo 免费接口）
 - `AUTH_TEST_CODE_MODE` 仅在开发环境可用；`NODE_ENV=production` 时服务端会拒绝启动
 
 ## 文档
@@ -120,9 +124,13 @@ npm run db:status            # 查看迁移状态
 
 ## 第三方数据
 
-地图相关能力（地理编码、路径耗时校正、内容字段补全）依赖高德开放平台。
-地址与营业时间仅作参考信息展示，名称、评分、图片、评价不落库，外部链接只做跳转；
-正式上线前应替换为自有采编或已授权来源。图片来源见 `apps/web/public/poi/CREDITS.md`。
+| 来源 | 用途 | 说明 |
+|---|---|---|
+| 高德开放平台 | 地理编码、路径耗时校正、内容字段补全 | 地址与营业时间仅作参考展示；名称、评分、图片、评价不落库，外部链接只做跳转 |
+| Open-Meteo | 城市天气与 7 天预报 | 免费接口，无需 Key；按城市坐标查询，结果缓存 30 分钟 |
+| DeepSeek | 对话理解、攻略抽取、行程调整提案 | 只做语义理解与结构化输出，点位与时间仍由本地生成器决定 |
+
+正式上线前应把内容字段替换为自有采编或已授权来源。图片来源见 `apps/web/public/poi/CREDITS.md`。
 
 ## 许可证
 
