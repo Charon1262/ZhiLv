@@ -32,6 +32,11 @@
     </main>
 
     <footer class="chat__foot">
+      <div v-if="inferred.length > 0" class="hints">
+        <span class="hints__label">我的理解</span>
+        <span v-for="(item, index) in inferred" :key="index" class="hints__item">{{ item }}</span>
+      </div>
+
       <div v-if="canConfirm" class="confirm">
         <p class="confirm__text">{{ summary }}</p>
         <van-button size="small" type="primary" :loading="confirming" @click="confirm">
@@ -71,6 +76,7 @@ const confirming = ref(false);
 const sessionId = ref<number | null>(null);
 const canConfirm = ref(false);
 const parsed = ref<ConditionDraft | null>(null);
+const inferred = ref<string[]>([]);
 const listRef = ref<HTMLElement | null>(null);
 
 const nowText = computed(() => {
@@ -124,6 +130,7 @@ async function send(): Promise<void> {
     messages.value.push({ role: 'assistant', text: turn.reply, at: new Date().toISOString() });
     parsed.value = turn.parsed;
     canConfirm.value = turn.canConfirm;
+    inferred.value = turn.inferred ?? [];
   } catch (err) {
     showToast((err as Error).message);
   } finally {
@@ -152,7 +159,8 @@ async function confirm(): Promise<void> {
       }),
     );
     showToast('条件已确认');
-    await router.replace('/plan');
+    // 条件已齐，跳到规划页并自动开始生成，不再要求手动点一次
+    await router.replace('/plan?autostart=1');
   } catch (err) {
     showToast((err as Error).message);
   } finally {
@@ -170,6 +178,27 @@ onMounted(init);
 </script>
 
 <style scoped>
+.hints {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px 6px;
+}
+
+.hints__label {
+  font-size: 10.5px;
+  color: var(--zl-text-3);
+}
+
+.hints__item {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--zl-bg-subtle);
+  color: var(--zl-text-2);
+  font-size: 10.5px;
+}
+
 .chat {
   display: flex;
   flex-direction: column;

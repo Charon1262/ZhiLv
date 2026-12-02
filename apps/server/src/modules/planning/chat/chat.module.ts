@@ -3,6 +3,7 @@ import { ContentModule } from '../../content/content.module';
 import { ChatController } from './chat.controller';
 import { ChatRepository } from './chat.repository';
 import { ChatService } from './chat.service';
+import { ChatAssistantService } from './chat-assistant.service';
 import { CONDITION_PARSER, RuleBasedConditionParser } from '../../../shared/nlp/condition-parser';
 
 /**
@@ -16,6 +17,7 @@ import { CONDITION_PARSER, RuleBasedConditionParser } from '../../../shared/nlp/
   providers: [
     ChatRepository,
     ChatService,
+    ChatAssistantService,
     { provide: CONDITION_PARSER, useClass: RuleBasedConditionParser },
   ],
   exports: [ChatService],

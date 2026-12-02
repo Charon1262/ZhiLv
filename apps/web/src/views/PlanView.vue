@@ -149,7 +149,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { showToast } from 'vant';
 import type { AnchorPlace, Condition, PlanDraft, PlanOptions } from '@zhilv/contracts';
 import { fetchPlanOptions, fetchPreferences, fetchTask, generateTrip } from '@/api/http';
@@ -162,6 +162,7 @@ const POLL_TIMEOUT_MS = 30_000;
 /** localStorage 里的草案：老版本可能缺 anchorPlaces / dayCount，读取时按缺省处理 */
 type StoredDraft = Partial<PlanDraft> & { dayCount?: number; savedAt?: number };
 
+const route = useRoute();
 const router = useRouter();
 
 function back(): void {
@@ -417,6 +418,10 @@ async function load(): Promise<void> {
 onMounted(async () => {
   await session.restore();
   await load();
+  // 从对话页确认后跳过来：条件已齐，直接开始生成，省掉再点一次
+  if (route.query.autostart === '1' && !loading.value && !error.value) {
+    await submit();
+  }
 });
 </script>
 

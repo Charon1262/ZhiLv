@@ -8,6 +8,7 @@ import type {
   PendingField,
 } from '@zhilv/contracts';
 import { ChatRepository } from './chat.repository';
+import { ChatAssistantService } from './chat-assistant.service';
 import { ContentService } from '../../content/content.service';
 import {
   computePending,
@@ -31,6 +32,7 @@ export class ChatService {
     private readonly repo: ChatRepository,
     private readonly content: ContentService,
     @Inject(CONDITION_PARSER) private readonly parser: ConditionParser,
+    private readonly assistant: ChatAssistantService,
   ) {}
 
   async create(userId: number): Promise<ChatSessionDetail> {
@@ -55,15 +57,21 @@ export class ChatService {
     }
 
     const cities = await this.cityNames();
-    const patch = this.parser.parse(text, cities, session.parsed_condition);
-    const merged = this.mergeDraft(session.parsed_condition, patch);
+    // 优先大模型理解；未配置或调用失败时自动回落规则版（assistant 内部处理）
+    const understood = await this.assistant.respond({
+      text,
+      draft: session.parsed_condition,
+      cities,
+      history: session.messages.map((item) => ({ role: item.role, text: item.text })),
+    });
+    const merged = this.mergeDraft(session.parsed_condition, understood.patch);
     const pending = computePending(merged);
 
     const messages = [
       ...session.messages,
       { role: 'user' as const, text, at: new Date().toISOString() },
     ];
-    const reply = this.buildReply(merged, pending, cities);
+    const reply = understood.reply;
     messages.push({ role: 'assistant' as const, text: reply, at: new Date().toISOString() });
 
     const turn = messages.filter((item) => item.role === 'user').length;
@@ -76,6 +84,8 @@ export class ChatService {
       pendingFields: pending,
       turn,
       canConfirm: pending.length === 0,
+      inferred: understood.inferred,
+      source: understood.source,
     };
   }
 

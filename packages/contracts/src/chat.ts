@@ -84,6 +84,10 @@ export interface ChatTurnResult {
   pendingFields: PendingField[];
   turn: number;
   canConfirm: boolean;
+  /** 助手做了哪些推断（如「下周末→2026-12-06」），前端展示供用户纠正 */
+  inferred: string[];
+  /** 本轮由大模型还是规则解析得出，用于排查；用户不可见 */
+  source: 'llm' | 'rule';
 }
 
 export interface ChatSessionDetail {
