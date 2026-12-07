@@ -122,6 +122,8 @@
       <section v-if="linkSource" class="zl-card source-card">
         <p class="source-card__row">来源：小红书 · {{ linkSource.title || '未命名笔记' }}</p>
         <p class="source-card__row">作者：{{ linkSource.author || '未获取' }}</p>
+        <!-- 小红书图片 CDN 有外站 Referer 防盗链：带上本站来源会被判盗链返回 403，
+             no-referrer 后与直接打开图片一致（设计 07 §4 实测无 Referer 可访问） -->
         <div v-if="visibleLinkImages.length > 0" class="source-card__thumbs">
           <button
             v-for="image in visibleLinkImages"
@@ -136,6 +138,7 @@
               alt="笔记配图"
               class="thumb__img"
               loading="lazy"
+              referrerpolicy="no-referrer"
               @error="hideBrokenImage(image)"
             />
           </button>
@@ -318,6 +321,7 @@
             :src="previewCurrent"
             alt="笔记配图"
             class="preview__img"
+            referrerpolicy="no-referrer"
             @error="onPreviewImageError"
           />
         </div>
