@@ -5,8 +5,8 @@ import { classifyMissingNote, cleanNoteText, parseNoteState } from './guide-link
 import {
   GuideLinkError,
   GuideLinkProvider,
-  extractShareUrl,
   isAllowedHost,
+  resolveShareLink,
   type GuideLinkFailureReason,
 } from './guide-link.provider';
 
@@ -18,13 +18,18 @@ import {
 
 /** 400 场景：输入本身不是可用的链接，原因挂在 link 字段上（§1.3 字段级错误） */
 const INVALID_LINK_COPY: Record<
-  'link_not_found' | 'unsupported_host' | 'unsafe_redirect',
+  'link_not_found' | 'unsupported_host' | 'not_a_note_link' | 'unsafe_redirect',
   { message: string; reason: string }
 > = {
   link_not_found: { message: '请粘贴小红书分享链接或笔记正文', reason: '没有识别到小红书链接' },
   unsupported_host: {
     message: '目前只支持小红书链接，请改用粘贴正文导入',
     reason: '链接域名不受支持',
+  },
+  // 小红书主页/搜索页等：链接是小红书的，但不是一篇笔记
+  not_a_note_link: {
+    message: '这个链接不是笔记页，请打开具体笔记后点「分享 → 复制链接」',
+    reason: '链接不是笔记页',
   },
   unsafe_redirect: {
     message: '链接无效，请重新在小红书复制分享链接',
@@ -74,11 +79,10 @@ export class GuideLinkService {
 
   /** 分享文案/链接 → 清洗后的正文 + 来源信息（标题、作者、noteId、缩略图） */
   async resolve(rawInput: string): Promise<{ text: string; source: GuideImportSource }> {
-    const url = extractShareUrl(rawInput);
-    if (!url) {
-      // 粘了别的站点的链接属于「域名不支持」，比「没粘链接」的提示更准确
-      throw this.toException(containsAnyUrl(rawInput) ? 'unsupported_host' : 'link_not_found');
-    }
+    // 分类交给 provider：没链接 / 非小红书 / 是小红书但不是笔记页，三种文案不同
+    const resolution = resolveShareLink(rawInput);
+    if (!('url' in resolution)) throw this.toException(resolution.reason);
+    const url = resolution.url;
 
     const host = hostOf(url);
     if (!host || !isAllowedHost(host)) throw this.toException('unsupported_host');
@@ -147,11 +151,6 @@ export class GuideLinkService {
 
 function isInvalidReason(reason: GuideLinkFailureReason): reason is keyof typeof INVALID_LINK_COPY {
   return reason in INVALID_LINK_COPY;
-}
-
-/** 文本里出现了任意 http(s) 链接但不是小红书：用于区分「域名不支持」与「没粘链接」 */
-function containsAnyUrl(raw: string): boolean {
-  return /https?:\/\/[^\s]+/i.test(raw);
 }
 
 function hostOf(url: string): string | null {

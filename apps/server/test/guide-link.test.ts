@@ -1,4 +1,4 @@
-﻿import { HttpException } from '@nestjs/common';
+import { HttpException } from '@nestjs/common';
 import { ErrorCode } from '@zhilv/contracts';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +13,7 @@ import {
 import {
   extractShareUrl,
   isAllowedHost,
+  resolveShareLink,
   GuideLinkProvider,
 } from '../src/modules/planning/import/guide-link.provider';
 import { GuideLinkService } from '../src/modules/planning/import/guide-link.service';
@@ -76,19 +77,74 @@ describe('extractShareUrl', () => {
   it('非白名单域名的链接不会被当成小红书链接', () => {
     expect(extractShareUrl('https://example.com/x')).toBeNull();
   });
+
+  it('手机 App 新版分享链（xhslink.cn）也能取出', () => {
+    expect(extractShareUrl('https://xhslink.cn/o/9IIyc17Zrmc')).toBe(
+      'https://xhslink.cn/o/9IIyc17Zrmc',
+    );
+  });
+
+  it('手机分享文案的排布（标题 + 正文开头 + 链接 + 复制提示）也能取出', () => {
+    const mobileShare =
+      '杭州三日游攻略 Day1 把西湖吃透，Day2 灵隐+茶村，Da... https://xhslink.cn/o/9IIyc17Zrmc 复制这段话，打开【小红书】就能找到对应笔记。';
+    expect(extractShareUrl(mobileShare)).toBe('https://xhslink.cn/o/9IIyc17Zrmc');
+  });
+
+  it('无协议的 xhslink.cn 同样补 https://', () => {
+    expect(extractShareUrl('看看这个 xhslink.cn/o/9IIyc17Zrmc 就行')).toBe(
+      'https://xhslink.cn/o/9IIyc17Zrmc',
+    );
+  });
+
+  it('小红书子域（m./www.）的笔记页也接受', () => {
+    expect(extractShareUrl('https://m.xiaohongshu.com/explore/0123456789abcdef01234567')).toBe(
+      'https://m.xiaohongshu.com/explore/0123456789abcdef01234567',
+    );
+  });
+});
+
+describe('resolveShareLink', () => {
+  it('拿到笔记链接时返回 url', () => {
+    expect(resolveShareLink('来 https://xhslink.cn/o/9IIyc17Zrmc 看看')).toEqual({
+      url: 'https://xhslink.cn/o/9IIyc17Zrmc',
+    });
+  });
+
+  it('完全没有链接时返回 link_not_found', () => {
+    expect(resolveShareLink('今天天气不错')).toEqual({ reason: 'link_not_found' });
+    expect(resolveShareLink('')).toEqual({ reason: 'link_not_found' });
+  });
+
+  it('别的站点链接返回 unsupported_host', () => {
+    expect(resolveShareLink('https://example.com/x')).toEqual({ reason: 'unsupported_host' });
+  });
+
+  it('小红书主页/搜索页返回 not_a_note_link（不是笔记页）', () => {
+    expect(resolveShareLink('https://www.xiaohongshu.com/user/profile/abc123')).toEqual({
+      reason: 'not_a_note_link',
+    });
+    expect(resolveShareLink('https://www.xiaohongshu.com/search_result?keyword=杭州')).toEqual({
+      reason: 'not_a_note_link',
+    });
+  });
 });
 
 describe('isAllowedHost', () => {
-  it('小红书主域、短链域与子域通过', () => {
+  it('小红书主域、短链域（.com/.cn）与子域通过', () => {
     expect(isAllowedHost('xiaohongshu.com')).toBe(true);
     expect(isAllowedHost('www.xiaohongshu.com')).toBe(true);
     expect(isAllowedHost('xhslink.com')).toBe(true);
+    expect(isAllowedHost('xhslink.cn')).toBe(true);
+    expect(isAllowedHost('www.xhslink.cn')).toBe(true);
     expect(isAllowedHost('edith.xiaohongshu.com')).toBe(true);
+    expect(isAllowedHost('HOST.XHSLINK.CN')).toBe(true);
   });
 
   it('伪造后缀、内网与其它域名一律拒绝', () => {
     expect(isAllowedHost('evil-xiaohongshu.com')).toBe(false);
     expect(isAllowedHost('xiaohongshu.com.evil.com')).toBe(false);
+    expect(isAllowedHost('xhslink.cn.evil.com')).toBe(false);
+    expect(isAllowedHost('xhslink.com.cn')).toBe(false);
     expect(isAllowedHost('127.0.0.1')).toBe(false);
     expect(isAllowedHost('localhost')).toBe(false);
     expect(isAllowedHost('')).toBe(false);
@@ -237,6 +293,22 @@ describe('GuideLinkService.resolve', () => {
     expect(result.source.images.every((url) => url.startsWith('https://'))).toBe(true);
     expect(result.text.length).toBeGreaterThan(100);
     expect(result.text).not.toContain('\u200b');
+  });
+
+  it('手机版 xhslink.cn 短链 → 同样走通整条链路', async () => {
+    stubFetch((url) => stubResponse(url, 200, FIXTURE_HTML));
+
+    const result = await makeService().resolve('https://xhslink.cn/o/9IIyc17Zrmc');
+    expect(result.source.type).toBe('link');
+    expect(result.source.title).toBe(NOTE_TITLE);
+    expect(result.text.length).toBeGreaterThan(100);
+  });
+
+  it('小红书主页链接 → 400 + 10001（提示这不是笔记页）', async () => {
+    const failure = await resolveFailure('https://www.xiaohongshu.com/user/profile/abc123');
+    expect(failure.status).toBe(400);
+    expect(failure.code).toBe(ErrorCode.ValidationFailed);
+    expect(failure.message).toContain('不是笔记页');
   });
 
   it('抓取超时 → 422 + 12009', async () => {

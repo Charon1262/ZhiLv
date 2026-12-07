@@ -11,31 +11,39 @@ import { LINK_FETCH_TIMEOUT_MS, MAX_NOTE_HTML_BYTES, MOBILE_USER_AGENT } from '.
 const MAX_SHARE_TEXT_CHARS = 4_000;
 
 /**
- * 按 §5.1 的顺序取第一个命中的链接。
- * 正则只负责「不吞掉后续句子」，真正的边界由 `TRAILING_PUNCTUATION` 清洗决定，两处必须一起维护。
+ * 链接提取（§5.1）：不按「域名 + 路径」逐条写死正则——手机 App 新版分享链是 `xhslink.cn/o/xxx`，
+ * 旧版是 `xhslink.com/a/xxx`，还可能出现 `m.xiaohongshu.com` 这类子域。改为
+ * 「扫出所有 URL → 逐个过白名单」，以后新增短链域名只改 `ALLOWED_ROOT_DOMAINS` 一处。
  */
-const SHARE_URL_PATTERNS: readonly RegExp[] = [
-  /https?:\/\/(?:www\.)?xiaohongshu\.com\/(?:explore|discovery\/item|note)\/[A-Za-z0-9]+[^\s，。！,]*/,
-  /https?:\/\/xhslink\.com\/[A-Za-z0-9/_-]+/,
-  /xhslink\.com\/[A-Za-z0-9/_-]+/,
-];
+/**
+ * 候选 URL 的字符边界：遇到空白、中文与全角标点就截断。
+ * 分享文案里 URL 后面经常紧跟「复制这段话，打开【小红书】…」，中文不排除就会把提示语吞进链接。
+ */
+const URL_CANDIDATE = /https?:\/\/[^\s\u4e00-\u9fa5，。！？；、：（）【】「」『』《》"'<>]+/gi;
+
+/** 无协议形态：聊天软件偶尔会把 `https://` 吞掉 */
+const BARE_URL_CANDIDATE =
+  /(?:^|[\s（(【])((?:xhslink\.(?:com|cn)|(?:[\w-]+\.)?xiaohongshu\.com)\/[^\s\u4e00-\u9fa5，。！？；、：（）【】「」『』《》"'<>]*)/i;
 
 /** 尾随的中英文标点与空白不属于链接，剥不掉就会拼出一个 404 的 URL */
-const TRAILING_PUNCTUATION = /[,，。！？；、：!?;:()（）【】「」《》"'“”‘’\s]+$/;
+const TRAILING_PUNCTUATION = /[,，。！？；、：!?;:()（）【】「」『』《》"'“”‘’\s]+$/;
 
-/** 只允许小红书主域与短链域；子域仅限 `*.xiaohongshu.com`（防 SSRF，§5.2） */
-const ALLOWED_HOSTS: ReadonlySet<string> = new Set([
-  'xiaohongshu.com',
-  'www.xiaohongshu.com',
-  'xhslink.com',
-]);
+/**
+ * 白名单根域：小红书主域 + 短链域。
+ * - `xhslink.com`：旧版「分享 → 复制链接」；
+ * - `xhslink.cn`：手机 App 新版分享链（如 `https://xhslink.cn/o/9IIyc17Zrmc`）；
+ * 子域按后缀放行（`*.xiaohongshu.com`），其余一律拒绝（防 SSRF，§5.2）。
+ */
+const ALLOWED_ROOT_DOMAINS: readonly string[] = ['xiaohongshu.com', 'xhslink.com', 'xhslink.cn'];
 
-const ALLOWED_SUBDOMAIN_SUFFIX = '.xiaohongshu.com';
+/** 主域必须落在笔记页路径上：主页 / 搜索页等不当成笔记链接（短链路径形态多变，不套这条） */
+const NOTE_PATH = /^\/(?:explore|discovery\/item|note)\/[A-Za-z0-9]{8,}/;
 
 /** 抓取失败的内部分类，只用于日志与埋点，不返回前端（§5.5） */
 export type GuideLinkFailureReason =
   | 'link_not_found'
   | 'unsupported_host'
+  | 'not_a_note_link'
   | 'unsafe_redirect'
   | 'unreachable'
   | 'note_unavailable'
@@ -53,29 +61,57 @@ export class GuideLinkError extends Error {
   }
 }
 
+/** 链接输入的判定结果：要么拿到可用 URL，要么给出「为什么不能用」的内部分类 */
+export type ShareLinkResolution =
+  { url: string } | { reason: 'link_not_found' | 'unsupported_host' | 'not_a_note_link' };
+
 /**
  * 从用户粘贴的整段分享文案里取出小红书链接。
- * 用户在小红书点「分享 → 复制链接」拿到的是「标题 + 短链」整段文案，因此必须能从中捞 URL。
+ * 手机 App 的分享文案形如「标题 正文开头… https://xhslink.cn/o/xxx 复制这段话，打开【小红书】就能找到对应笔记。」，
+ * 因此不能只认「【标题】+ 短链」那一种排布，只能扫 URL。
  */
-export function extractShareUrl(raw: string): string | null {
-  if (!raw) return null;
+export function resolveShareLink(raw: string): ShareLinkResolution {
+  if (!raw) return { reason: 'link_not_found' };
   // 分享文案上限 4000 字符，超长部分不参与匹配，避免超长输入拖慢正则
   const text = raw.length > MAX_SHARE_TEXT_CHARS ? raw.slice(0, MAX_SHARE_TEXT_CHARS) : raw;
 
-  for (const pattern of SHARE_URL_PATTERNS) {
-    const matched = pattern.exec(text);
-    if (!matched) continue;
-    const cleaned = cleanCandidate(matched[0]);
-    if (cleaned) return cleaned;
+  let sawAnyUrl = false;
+  let sawAllowedHost = false;
+
+  for (const matched of text.matchAll(URL_CANDIDATE)) {
+    sawAnyUrl = true;
+    const parsed = parseCandidate(matched[0]);
+    if (!parsed) continue;
+    sawAllowedHost = true;
+    if (isNotePageUrl(parsed)) return { url: parsed.toString() };
   }
-  return null;
+
+  const bare = BARE_URL_CANDIDATE.exec(text);
+  if (bare) {
+    const parsed = parseCandidate(bare[1]);
+    if (parsed) {
+      sawAllowedHost = true;
+      if (isNotePageUrl(parsed)) return { url: parsed.toString() };
+    }
+  }
+
+  if (!sawAnyUrl && !bare) return { reason: 'link_not_found' };
+  if (!sawAllowedHost) return { reason: 'unsupported_host' };
+  // 是小红书链接，但不是笔记页（例如博主主页、搜索页）
+  return { reason: 'not_a_note_link' };
 }
 
-/** 域名白名单：严格等值或 `*.xiaohongshu.com`，其余（含内网、伪造后缀）一律拒绝 */
+/** 只要 URL 字符串的简化封装（测试与调用方按需使用） */
+export function extractShareUrl(raw: string): string | null {
+  const resolved = resolveShareLink(raw);
+  return 'url' in resolved ? resolved.url : null;
+}
+
+/** 域名白名单：根域严格等值或其子域，其余（含内网、伪造后缀）一律拒绝 */
 export function isAllowedHost(hostname: string): boolean {
-  const host = hostname.trim().toLowerCase();
+  const host = hostname.trim().toLowerCase().replace(/\.$/, '');
   if (!host) return false;
-  return ALLOWED_HOSTS.has(host) || host.endsWith(ALLOWED_SUBDOMAIN_SUFFIX);
+  return ALLOWED_ROOT_DOMAINS.some((root) => host === root || host.endsWith(`.${root}`));
 }
 
 @Injectable()
@@ -135,16 +171,25 @@ export class GuideLinkProvider {
   }
 }
 
-/** 清洗候选链接：剥尾随标点 → 补协议 → 校验长度与域名 */
-function cleanCandidate(candidate: string): string | null {
+/** 候选字符串 → 合法的白名单 URL（剥尾随标点 → 补协议 → 限长 → 校验域名） */
+function parseCandidate(candidate: string): URL | null {
   const stripped = candidate.replace(TRAILING_PUNCTUATION, '');
   if (!stripped) return null;
 
   const withProtocol = /^https?:\/\//i.test(stripped) ? stripped : `https://${stripped}`;
   if (withProtocol.length > MAX_SHARE_TEXT_CHARS) return null;
 
-  const parsed = parseAllowedUrl(withProtocol);
-  return parsed ? parsed.toString() : null;
+  return parseAllowedUrl(withProtocol);
+}
+
+/** 小红书主域要求是笔记页路径；短链域路径形态多变（`/a/`、`/o/`、`/m/`…），交给 302 与页面内容判定 */
+function isNotePageUrl(url: URL): boolean {
+  return isXiaohongshuWebsite(url.hostname) ? NOTE_PATH.test(url.pathname) : true;
+}
+
+function isXiaohongshuWebsite(hostname: string): boolean {
+  const host = hostname.trim().toLowerCase();
+  return host === 'xiaohongshu.com' || host.endsWith('.xiaohongshu.com');
 }
 
 function parseAllowedUrl(raw: string): URL | null {
