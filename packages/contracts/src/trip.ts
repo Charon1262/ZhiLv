@@ -203,6 +203,24 @@ export interface TripChangeEntry {
   after: Record<string, unknown> | null;
   createdAt: string;
 }
+/* ---------- 时间轴封面（实时取图，不落库不缓存） ---------- */
+
+/**
+ * 行程时间轴上「缺自有封面」的节点，按天实时取一张高德图片。
+ * 只用于当次渲染：接口返回的 URL 不进数据库、不进 Redis，客户端也只在内存里留一份。
+ */
+export interface TripCoverItem {
+  poiId: number;
+  url: string;
+}
+
+/** 按天取封面：dayId 是 trip_day.id（不是第几天） */
+export const tripCoverQuerySchema = z.object({
+  dayId: z.coerce.number().int().positive(),
+});
+
+export type TripCoverQuery = z.infer<typeof tripCoverQuerySchema>;
+
 /** 最近删除的行程（可恢复期内） */
 export interface DeletedTripEntry {
   id: number;

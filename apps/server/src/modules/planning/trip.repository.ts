@@ -112,6 +112,14 @@ export interface NodeRow {
   tags: string[] | null;
 }
 
+/** 按天取封面的候选行 */
+export interface CoverCandidateRow {
+  poi_id: string;
+  name: string;
+  city_name: string;
+  vendor_ref: string | null;
+}
+
 @Injectable()
 export class TripRepository {
   constructor(private readonly db: DbService) {}
@@ -269,6 +277,28 @@ export class TripRepository {
       [tripId],
     );
     return rows as NodeRow[];
+  }
+
+  /**
+   * 某一天里「没有自有封面」的节点，用于按天实时取高德图（设计 08：只展示，不落库）。
+   * 只取可见点位；下架或攻略占位节点（poi_id 为空）不参与。
+   */
+  async listCoverCandidates(tripId: number, dayId: number, limit: number): Promise<CoverCandidateRow[]> {
+    const { rows } = await this.db.query(
+      `select n.poi_id, p.name, d.name as city_name, p.vendor_ref
+         from trip_node n
+         join trip_day td on td.id = n.trip_day_id
+         join poi p on p.id = n.poi_id
+         join destination d on d.id = p.destination_id
+        where n.trip_day_id = $1
+          and td.trip_id = $2
+          and p.status = 'visible'
+          and (p.cover_url is null or p.cover_url = '')
+        order by n.seq asc
+        limit $3`,
+      [dayId, tripId, limit],
+    );
+    return rows as CoverCandidateRow[];
   }
 
   /** 创建者 + 未移除的成员 */

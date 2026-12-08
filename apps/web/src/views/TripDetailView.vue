@@ -308,14 +308,14 @@
           </div>
 
           <div :class="['tl-card', editMode ? 'tl-card--editing' : '']" @click="openNode(node)">
-            <div :class="['tl-photo', node.coverUrl ? '' : 'tl-photo--plain']">
+            <div :class="['tl-photo', coverOf(node) ? '' : 'tl-photo--plain']">
               <img
-                v-if="node.coverUrl"
-                :src="node.coverUrl"
+                v-if="coverOf(node)"
+                :src="coverOf(node) ?? ''"
                 :alt="node.name"
                 class="tl-photo__img"
                 loading="lazy"
-                @error="node.coverUrl = null"
+                @error="onCoverError(node)"
               />
               <span v-else class="tl-photo__fallback">{{ node.name.slice(0, 2) }}</span>
               <span v-if="node.transport && node.transport.minutes > 0" class="tl-photo__tag">
@@ -630,7 +630,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import WeatherCard from '@/components/WeatherCard.vue';
 import TripMapCard from '@/components/TripMapCard.vue';
@@ -666,6 +666,7 @@ import {
   fetchPendingProposal,
   fetchTask,
   fetchTrip,
+  fetchTripCovers,
   fetchTripTips,
   rejectProposal,
   removeMember,
@@ -950,6 +951,78 @@ const mapNodes = computed<TripNode[]>(() => trip.value?.days.flatMap((day) => da
 
 const activeDayData = computed(
   () => trip.value?.days.find((day) => day.id === activeDay.value) ?? trip.value?.days[0] ?? null,
+);
+
+/* ---------- 时间轴封面：自有封面优先，缺图时按天实时取高德图 ---------- */
+
+/**
+ * 实时封面只存在内存里：合规要求图片不落库不缓存（设计 08），
+ * 这份映射只服务本次页面会话，刷新即失效。
+ */
+const liveCovers = ref<Record<number, string>>({});
+/** 已请求过的 poiId：高德没图的点位不重复请求，避免切天来回刷配额 */
+const coverAttempted = new Set<number>();
+/** 加载失败的 poiId：图挂了就退回占位，不再重试 */
+const failedCoverIds = ref<number[]>([]);
+
+function coverOf(node: TripNode): string | null {
+  if (node.coverUrl) return node.coverUrl;
+  if (!node.poiId || failedCoverIds.value.includes(node.poiId)) return null;
+  return liveCovers.value[node.poiId] ?? null;
+}
+
+function onCoverError(node: TripNode): void {
+  if (node.coverUrl) {
+    node.coverUrl = null;
+    return;
+  }
+  if (node.poiId && !failedCoverIds.value.includes(node.poiId)) {
+    failedCoverIds.value = [...failedCoverIds.value, node.poiId];
+  }
+}
+
+/** 当前天「还没有封面且没请求过」的点位；变化时触发一次按天取图 */
+const missingCoverKey = computed(() => {
+  const day = activeDayData.value;
+  if (!day) return '';
+  return day.nodes
+    .filter(
+      (node) =>
+        node.poiId &&
+        !node.coverUrl &&
+        !liveCovers.value[node.poiId] &&
+        !coverAttempted.has(node.poiId),
+    )
+    .map((node) => node.poiId)
+    .join(',');
+});
+
+async function loadDayCovers(): Promise<void> {
+  const day = activeDayData.value;
+  if (!day || !missingCoverKey.value) return;
+
+  const pending = day.nodes.filter(
+    (node) => node.poiId && missingCoverKey.value.includes(String(node.poiId)),
+  );
+  pending.forEach((node) => coverAttempted.add(node.poiId as number));
+
+  try {
+    const items = await fetchTripCovers(tripId.value, day.id);
+    if (items.length === 0) return;
+    const next = { ...liveCovers.value };
+    for (const item of items) next[item.poiId] = item.url;
+    liveCovers.value = next;
+  } catch {
+    // 取图失败不打扰用户：保留占位，详情页仍可看图
+  }
+}
+
+watch(
+  missingCoverKey,
+  (key) => {
+    if (key) void loadDayCovers();
+  },
+  { immediate: true },
 );
 
 /** 天数描述：2 天 1 晚 */

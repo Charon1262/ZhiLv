@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   NotFoundException,
   Param,
@@ -19,6 +20,7 @@ import type {
   NodeCandidate,
   TripChangeEntry,
   DeletedTripEntry,
+  TripCoverItem,
   TripDetail,
   TripChecklist,
   ChecklistGroup,
@@ -29,6 +31,7 @@ import {
   budgetAdjustSchema,
   generateTripSchema,
   replaceNodeSchema,
+  tripCoverQuerySchema,
   updateNodeSchema,
   updateTripSchema,
   updateChecklistItemSchema,
@@ -89,6 +92,21 @@ export class TripController {
     @Param('id', ParseIntPipe) tripId: number,
   ): Promise<TripDetail> {
     return this.trips.getDetail(tripId, user.id);
+  }
+
+  /**
+   * 时间轴封面：按天给「没有自有封面」的节点实时取一张高德图（04 §3.22）。
+   * 响应不可缓存：图 URL 属高德数据，只允许当次渲染使用。
+   */
+  @Get(':id/covers')
+  @Header('Cache-Control', 'no-store')
+  covers(
+    @CurrentUser() user: { id: number },
+    @Param('id', ParseIntPipe) tripId: number,
+    @Query() query: unknown,
+  ): Promise<TripCoverItem[]> {
+    const { dayId } = parseOrThrow(tripCoverQuerySchema, query);
+    return this.trips.listDayCovers(tripId, dayId, user.id);
   }
 
   /** 草稿转正式（BR-18：转正式后才能邀请） */

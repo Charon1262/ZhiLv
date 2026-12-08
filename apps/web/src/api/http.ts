@@ -40,6 +40,7 @@ import type {
   TripChangeEntry,
   DeletedTripEntry,
   TripChecklist,
+  TripCoverItem,
   TripDetail,
   TripListEntry,
   TripNode,
@@ -204,6 +205,14 @@ export function removeNode(tripId: number, nodeId: number): Promise<ValidationRe
 
 export function fetchCandidates(tripId: number, nodeId: number): Promise<NodeCandidate[]> {
   return http.get<NodeCandidate[]>(`/v1/trips/${tripId}/nodes/${nodeId}/candidates`);
+}
+
+/**
+ * 时间轴封面：按天实时取高德图（只展示，不落库不缓存，04 §3.22）。
+ * 只覆盖「没有自有封面」的节点，返回里没有的 poiId 保持占位即可。
+ */
+export function fetchTripCovers(tripId: number, dayId: number): Promise<TripCoverItem[]> {
+  return http.get<TripCoverItem[]>(`/v1/trips/${tripId}/covers?dayId=${dayId}`);
 }
 
 export function replaceNode(

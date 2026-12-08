@@ -67,11 +67,18 @@ export class AmapPhotoService {
 
   /**
    * 取点位图片；最多 limit 张。
-   * 未配置 Key、开关关闭、限速、超时、无图、接口报错——一律返回 []。
+   * 未配置 Key、开关关闭、超时、无图、接口报错——一律返回 []。
+   *
+   * options.wait：命中限速时是「放弃」还是「排队等」。
+   * 详情页必须立刻返回，所以默认放弃；行程封面是一次批量请求，等一两秒比少几张图好。
    */
-  async fetchPhotos(query: PhotoQuery, limit = PHOTO_LIMIT): Promise<AmapPhoto[]> {
+  async fetchPhotos(
+    query: PhotoQuery,
+    limit = PHOTO_LIMIT,
+    options: { wait?: boolean } = {},
+  ): Promise<AmapPhoto[]> {
     if (!this.configured || limit <= 0) return [];
-    if (!this.acquire()) return [];
+    if (!(await this.acquire(options.wait === true))) return [];
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -118,11 +125,19 @@ export class AmapPhotoService {
     );
   }
 
-  /** 令牌桶的简化版：超过限速直接放弃本次取图，不排队（详情页不能被拖慢） */
-  private acquire(): boolean {
+  /**
+   * 令牌桶的简化版。
+   * - 默认（wait=false）：超过限速直接放弃本次取图，不排队 —— 详情页不能被拖慢；
+   * - wait=true：等到下一个可请求窗口再发 —— 批量取封面场景，宁可慢一两秒也别少图。
+   */
+  private async acquire(wait: boolean): Promise<boolean> {
     const now = Date.now();
-    if (now < this.nextAllowedAt) return false;
-    this.nextAllowedAt = now + this.minIntervalMs;
+    const waitMs = this.nextAllowedAt - now;
+    if (waitMs > 0) {
+      if (!wait) return false;
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
+    this.nextAllowedAt = Date.now() + this.minIntervalMs;
     return true;
   }
 

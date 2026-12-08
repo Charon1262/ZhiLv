@@ -14,6 +14,7 @@ import type {
   ReplaceNodeInput,
   TimeConfidence,
   TripChangeEntry,
+  TripCoverItem,
   TripDetail,
   TripDay,
   TripNode,
@@ -27,6 +28,10 @@ import { TripRepository } from './trip.repository';
 import { TripEditRepository, type NodeSnapshot } from './trip-edit.repository';
 import { TripGeneratorService } from './trip-generator.service';
 import { QueueService, TaskService, TRIP_GENERATE_JOB } from '../../shared/queue/queue.module';
+import { AmapPhotoService } from '../../shared/map/amap-photo.service';
+
+/** 单次取封面的点位数上限：接口耗时 ≈ N × 高德限速间隔，6 个约 2 秒 */
+const COVER_LIMIT = 6;
 
 /** D2 规划域：行程生成与读取（M07 / M08） */
 @Injectable()
@@ -41,7 +46,37 @@ export class TripService {
     private readonly tasks: TaskService,
     private readonly queue: QueueService,
     private readonly budgetAdvisor: BudgetAdvisorService,
+    private readonly photos: AmapPhotoService,
   ) {}
+
+  /**
+   * 时间轴封面：按天补齐「没有自有封面」的节点，实时取一张高德图。
+   *
+   * 合规边界（设计 08）：只展示，不落库、不缓存、不转存；每次调用都真实请求。
+   * 因此这里刻意用「按天」而不是「整份行程」：一次最多 6 个点位，切天才会再取。
+   * 任何一个点位取不到就跳过，客户端保留占位，不回退成报错。
+   */
+  async listDayCovers(tripId: number, dayId: number, userId: number): Promise<TripCoverItem[]> {
+    await this.requireTrip(tripId, userId);
+
+    const candidates = await this.repo.listCoverCandidates(tripId, dayId, COVER_LIMIT);
+    const items: TripCoverItem[] = [];
+    for (const candidate of candidates) {
+      const [photo] = await this.photos.fetchPhotos(
+        {
+          poiId: Number(candidate.poi_id),
+          name: candidate.name,
+          cityName: candidate.city_name,
+          vendorRef: candidate.vendor_ref,
+        },
+        1,
+        // 批量场景排队等限速：详情页可以少图，时间轴不能"只出一两张"
+        { wait: true },
+      );
+      if (photo) items.push({ poiId: Number(candidate.poi_id), url: photo.url });
+    }
+    return items;
+  }
 
   /** 提交生成：立即返回 taskId，由 worker 异步执行（04 §3.3） */
   async requestGenerate(userId: number, input: GenerateTripInput): Promise<GenerateAccepted> {
