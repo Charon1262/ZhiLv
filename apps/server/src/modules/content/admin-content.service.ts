@@ -2,6 +2,7 @@ import { ConflictException, Injectable, Logger, NotFoundException } from '@nestj
 import { ErrorCode } from '@zhilv/contracts';
 import type {
   AdminDestinationRow,
+  AdminIntroFilter,
   AdminIssueRow,
   AdminPoiDetail,
   AdminPoiRow,
@@ -63,6 +64,7 @@ export class AdminContentService {
     destinationId?: number;
     poiType?: string;
     status?: string;
+    introStatus?: AdminIntroFilter;
     keyword?: string;
     page: number;
     pageSize: number;

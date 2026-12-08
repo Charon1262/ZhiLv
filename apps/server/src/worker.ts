@@ -7,7 +7,8 @@ import type { Condition } from '@zhilv/contracts';
 import { AppModule } from './app.module';
 import { ProfileService } from './modules/identity/profile/profile.service';
 import { TripService } from './modules/planning/trip.service';
-import { TRIP_GENERATE_JOB } from './shared/queue/queue.module';
+import { IntroService, type IntroGeneratePayload } from './modules/content/intro.service';
+import { POI_INTRO_GENERATE_JOB, TRIP_GENERATE_JOB } from './shared/queue/queue.module';
 import { AnalyticsService } from './shared/analytics/analytics.module';
 
 /**
@@ -41,6 +42,7 @@ async function bootstrap(): Promise<void> {
   });
   const config = app.get(ConfigService);
   const tripService = app.get(TripService, { strict: false });
+  const introService = app.get(IntroService, { strict: false });
   const analytics = app.get(AnalyticsService, { strict: false });
   // BullMQ 要求 maxRetriesPerRequest = null 的独立连接
   const connection = { ...parseRedisUrl(config.getOrThrow<string>('REDIS_URL')), maxRetriesPerRequest: null };
@@ -58,6 +60,12 @@ async function bootstrap(): Promise<void> {
             payload.condition,
             payload.source,
           );
+          return { taskId: payload.taskId };
+        }
+
+        case POI_INTRO_GENERATE_JOB: {
+          const payload = job.data as IntroGeneratePayload;
+          await introService.runGeneration(payload);
           return { taskId: payload.taskId };
         }
 

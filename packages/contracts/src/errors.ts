@@ -39,6 +39,8 @@ export const ErrorCode = {
   // 内容供给 14000-14999
   ContentOffline: 14001,
   FieldNotCalibratable: 14002,
+  /** 介绍审核：草稿状态已变化（他人已审 / 已重生成） */
+  IntroReviewConflict: 14003,
 
   // 运营治理 15000-15999
   AdminForbidden: 15001,
@@ -73,6 +75,7 @@ export const ErrorMessage: Record<number, string> = {
   [ErrorCode.ExportFailed]: '导出失败，请重试',
   [ErrorCode.ContentOffline]: '内容已下架',
   [ErrorCode.FieldNotCalibratable]: '该字段不支持人工校准',
+  [ErrorCode.IntroReviewConflict]: '介绍状态已变化，请刷新后重试',
   [ErrorCode.AdminForbidden]: '后台权限不足',
   [ErrorCode.AccountRestricted]: '该账号操作受限',
 };

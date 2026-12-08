@@ -33,6 +33,15 @@ export type AmapLookup =
   | { state: 'unavailable' };
 
 /**
+ * 基础字段缓存时长（秒）。
+ *
+ * 高德开放平台服务协议 3.5 禁止缓存服务数据，这里的短期缓存属于既有实现的折中：
+ * 仅缓存地址、营业时间这类基础字段，且控制在 10 分钟内，避免攻略导入等批量场景重复消耗配额。
+ * 图片路径完全不缓存（见 amap-photo.service.ts）。
+ */
+const CACHE_TTL_SECONDS = 10 * 60;
+
+/**
  * 高德 POI 检索。
  * 只取地址、营业时间、坐标这类基础信息，并把高德的地点页作为外链跳转——
  * 名称、评分、图片、评价不落库，避免把第三方内容当成自有内容展示。
@@ -59,12 +68,12 @@ export class AmapPoiService {
     return result.state === 'found' ? result.detail : null;
   }
 
-  /** 带状态的检索；结果缓存 30 天，避免重复消耗配额 */
+  /** 带状态的检索；结果按 CACHE_TTL_SECONDS 短期缓存，避免重复消耗配额 */
   async lookup(name: string, city: string, attempt = 0): Promise<AmapLookup> {
     if (!this.configured || !name.trim()) return { state: 'unavailable' };
 
-    // 缓存 key 带版本段：结构变过，旧缓存不能复用
-    const cacheKey = `zhilv:amap:poi:v2:${city}:${name}`;
+    // 缓存 key 带版本段：结构或策略变过时旧缓存不能复用（v3 起缓存只保留 10 分钟）
+    const cacheKey = `zhilv:amap:poi:v3:${city}:${name}`;
     const cached = await this.redis.client.get(cacheKey);
     if (cached) {
       try {
@@ -133,7 +142,7 @@ export class AmapPoiService {
         pageUrl: `https://www.amap.com/place/${poi.id}`,
       };
 
-      await this.redis.client.set(cacheKey, JSON.stringify(detail), 'EX', 30 * 24 * 3600);
+      await this.redis.client.set(cacheKey, JSON.stringify(detail), 'EX', CACHE_TTL_SECONDS);
       return { state: 'found', detail };
     } catch (error) {
       this.logger.warn(`高德 POI 检索失败 ${city}/${name}: ${(error as Error).message}`);

@@ -3,6 +3,7 @@
  */
 
 import { z } from 'zod';
+import type { IntroStatus } from './admin-intro';
 
 export const poiFieldSchema = z.enum([
   'name',
@@ -101,7 +102,18 @@ export interface AdminPoiRow {
   calibratedFields: string[];
   openIssues: number;
   lastSyncedAt: string | null;
+  /** 已上线的介绍（poi.intro），未上线为 null */
+  intro: string | null;
+  /** 待审草稿（poi.intro_draft） */
+  introDraft: string | null;
+  /** 草稿区状态；是否上线只看 intro 是否为空 */
+  introStatus: IntroStatus;
 }
+
+/** 后台列表按介绍状态筛选：approved 等价于 intro is not null（库里没有 approved 这个取值） */
+export const adminIntroFilterSchema = z.enum(['none', 'pending', 'rejected', 'approved']);
+
+export type AdminIntroFilter = z.infer<typeof adminIntroFilterSchema>;
 
 export interface PoiFieldSourceItem {
   field: string;

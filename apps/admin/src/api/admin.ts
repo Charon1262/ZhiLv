@@ -2,6 +2,8 @@ import { createApiClient } from '@zhilv/api-client';
 import type {
   AdminDestinationRow,
   AdminIdentity,
+  AdminIntroFilter,
+  AdminIntroRow,
   AdminIssueRow,
   AdminLinkRow,
   AdminLoginResult,
@@ -18,9 +20,16 @@ import type {
   AdminUserRow,
   AuditLogRow,
   DashboardMetrics,
+  IntroBatchAccepted,
+  IntroGenerateInput,
+  IntroReviewInput,
+  IntroReviewResult,
+  IntroStatus,
   LinkCheckResult,
+  LinkFillResult,
   LinkStats,
   SyncBatchRow,
+  TaskState,
 } from '@zhilv/contracts';
 
 const TOKEN_KEY = 'zhilv.admin.token';
@@ -65,6 +74,8 @@ export function fetchPois(params: {
   destinationId?: number;
   type?: string;
   status?: string;
+  /** 按介绍状态筛选；approved = 已有上线文案（库里没有这个状态值，后端按 intro is not null 处理） */
+  introStatus?: AdminIntroFilter;
   keyword?: string;
   page?: number;
   pageSize?: number;
@@ -73,6 +84,7 @@ export function fetchPois(params: {
   if (params.destinationId) query.set('destinationId', String(params.destinationId));
   if (params.type) query.set('type', params.type);
   if (params.status) query.set('status', params.status);
+  if (params.introStatus) query.set('introStatus', params.introStatus);
   if (params.keyword) query.set('keyword', params.keyword);
   query.set('page', String(params.page ?? 1));
   query.set('pageSize', String(params.pageSize ?? 20));
@@ -167,6 +179,11 @@ export function deleteLink(id: number): Promise<{ ok: boolean }> {
 
 export function checkLinks(): Promise<LinkCheckResult> {
   return http.post<LinkCheckResult>('/admin/v1/links/check', {});
+}
+
+/** 一键补全高德地点页外链；只补可确定性推导的链接，不生成猜测 URL */
+export function fillAmapLinks(limit?: number): Promise<LinkFillResult> {
+  return http.post<LinkFillResult>('/admin/v1/links/fill', limit === undefined ? {} : { limit });
 }
 /* ---------------------------- M19 / M20 ---------------------------- */
 
@@ -276,4 +293,37 @@ export function importTemplateCsv(): string {
 
 export function fillCoordinates(): Promise<GeocodeResult> {
   return http.post<GeocodeResult>('/admin/v1/pois/geocode', {});
+}
+/* ---------------------------- 景点介绍生成与审核 ---------------------------- */
+
+/** 按城市起批量生成任务；`total=0` 表示该城市没有待补介绍的点位（`taskId` 为 0） */
+export function generateIntros(input: IntroGenerateInput): Promise<IntroBatchAccepted> {
+  return http.post<IntroBatchAccepted>('/admin/v1/pois/intro/generate', input);
+}
+
+/** 待审 / 已驳回列表；status 缺省时由后端按 pending 处理 */
+export function fetchIntros(params: {
+  status?: IntroStatus;
+  destinationId?: number;
+  page?: number;
+  pageSize?: number;
+}): Promise<{ items: AdminIntroRow[]; total: number; page: number; pageSize: number }> {
+  const query = new URLSearchParams();
+  if (params.status) query.set('status', params.status);
+  if (params.destinationId) query.set('destinationId', String(params.destinationId));
+  query.set('page', String(params.page ?? 1));
+  query.set('pageSize', String(params.pageSize ?? 20));
+  return http.get<{ items: AdminIntroRow[]; total: number; page: number; pageSize: number }>(
+    `/admin/v1/pois/intros?${query.toString()}`,
+  );
+}
+
+/** 通过（可带改写文本）或驳回；状态冲突由后端返回 14003 */
+export function reviewIntro(poiId: number, input: IntroReviewInput): Promise<IntroReviewResult> {
+  return http.post<IntroReviewResult>(`/admin/v1/pois/${poiId}/intro/review`, input);
+}
+
+/** 后台任务进度（批量生成等异步任务） */
+export function fetchTask(taskId: number): Promise<TaskState> {
+  return http.get<TaskState>(`/admin/v1/tasks/${taskId}`);
 }

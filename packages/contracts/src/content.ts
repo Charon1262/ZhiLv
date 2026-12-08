@@ -51,11 +51,22 @@ export interface PoiExternalLink {
   linkType: string;
 }
 
+/** 点位图片：来源为第三方实时接口，只用于当前这次渲染，不落库 */
+export interface PoiPhoto {
+  /** 图片说明，可能为空 */
+  title: string | null;
+  url: string;
+}
+
 export interface PoiDetail extends PoiCard {
   destination: { id: number; name: string; cityCode: string };
   links: PoiExternalLink[];
   tips: TipCard[];
   favorited: boolean;
+  /** 已审核通过的介绍；未上线为 null（设计 08 §7） */
+  intro: string | null;
+  /** 实时图片，最多 6 张；获取失败为空数组 */
+  photos: PoiPhoto[];
 }
 
 export interface FavoriteItem {

@@ -115,3 +115,30 @@ export interface LinkStats {
   invalid: number;
   unknown: number;
 }
+
+/**
+ * 一键补全高德地点页外链。
+ * 只补可确定性推导的链接（高德 POI 详情页），不生成任何猜测出来的 URL：
+ * 错链比没链更糟，用户点进去会落到错误页面。
+ */
+export const fillLinksSchema = z.object({
+  /** 单次处理点位数，默认 20、最多 50（每条要调一次高德，个人 Key 有 QPS 限制） */
+  limit: z.number().int().min(1).max(50).optional(),
+});
+
+export type FillLinksInput = z.infer<typeof fillLinksSchema>;
+
+export interface LinkFillResult {
+  /** 本轮扫描到的「缺高德外链」点位数 */
+  scanned: number;
+  /** 新写入的外链数 */
+  added: number;
+  /** 新增链接中 HEAD 检测通过的条数 */
+  valid: number;
+  /** 新增链接中检测失败的条数（仍保留，状态标 invalid 供人工处理） */
+  invalid: number;
+  /** 高德里查不到的节点 */
+  missed: Array<{ id: number; name: string }>;
+  /** 高德未配置 / 被限流时提前终止的原因 */
+  aborted: string | null;
+}

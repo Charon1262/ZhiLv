@@ -18,11 +18,13 @@ import type {
   AdminTipDetail,
   AdminTipRow,
   LinkCheckResult,
+  LinkFillResult,
   LinkStats,
 } from '@zhilv/contracts';
 import {
   createLinkSchema,
   createTipSchema,
+  fillLinksSchema,
   setTipTargetsSchema,
   setTipTriggersSchema,
   updateLinkSchema,
@@ -146,5 +148,17 @@ export class AdminLinkController {
   @RequirePermission('content.link.manage')
   check(@CurrentAdmin() admin: AdminIdentity): Promise<LinkCheckResult> {
     return this.extras.checkLinks(admin.id);
+  }
+
+  /**
+   * 一键补全高德地点页外链：只补可确定性推导的链接，不生成猜测 URL。
+   * 同步执行（每条要调一次高德），单次上限 50，前端可分多次点击直到 scanned=0。
+   */
+  @Post('fill')
+  @HttpCode(200)
+  @RequirePermission('content.link.manage')
+  fill(@CurrentAdmin() admin: AdminIdentity, @Body() body: unknown): Promise<LinkFillResult> {
+    const input = parseOrThrow(fillLinksSchema, body);
+    return this.extras.fillAmapLinks(admin.id, input.limit);
   }
 }

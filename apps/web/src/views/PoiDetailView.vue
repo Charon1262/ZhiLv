@@ -1,14 +1,8 @@
 <template>
   <div class="zl-page detail-page">
-    <!-- 封面 -->
-    <header :class="['hero', poi?.coverUrl ? 'hero--photo' : 'hero--plain']">
-      <img
-        v-if="poi?.coverUrl"
-        :src="poi.coverUrl"
-        :alt="poi.name"
-        class="hero__img"
-        @error="coverFailed = true"
-      />
+    <!-- 封面：优先用实时图片，失败/缺失时回退自有封面，再回退渐变 -->
+    <header :class="['hero', heroSrc ? 'hero--photo' : 'hero--plain']">
+      <img v-if="heroSrc" :src="heroSrc" :alt="poi?.name" class="hero__img" @error="onHeroError" />
       <button class="hero__back" aria-label="返回" @click="back">
         <van-icon name="arrow-left" size="18" />
       </button>
@@ -31,6 +25,12 @@
     </section>
 
     <template v-else-if="poi">
+      <!-- 介绍：只展示已审核通过的文案，未上线时不占位（设计 08 §7） -->
+      <section v-if="poi.intro" class="zl-card">
+        <p class="sec__title">景点介绍</p>
+        <p class="intro">{{ poi.intro }}</p>
+      </section>
+
       <!-- 关键信息 -->
       <section class="zl-card info">
         <div v-if="poi.openHours" class="info__row">
@@ -48,6 +48,43 @@
         <div v-if="poi.address" class="info__row">
           <span class="info__k">地址</span>
           <span class="info__v">{{ poi.address }}</span>
+        </div>
+      </section>
+
+      <!-- 图集：图片来自高德实时接口，只做展示，不下载不缓存（设计 08 §5） -->
+      <section v-if="photos.length > 1" class="zl-card">
+        <div class="gallery__head">
+          <p class="sec__title">景点图片</p>
+          <a
+            v-if="amapLink"
+            class="gallery__source"
+            :href="amapLink"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            图片来自高德地图
+            <van-icon name="arrow" size="11" />
+          </a>
+          <span v-else class="gallery__source gallery__source--plain">图片来自高德地图</span>
+        </div>
+        <div class="gallery">
+          <button
+            v-for="(photo, index) in photos"
+            :key="photo.url"
+            type="button"
+            class="gallery__item"
+            :aria-label="photo.title ?? `查看第 ${index + 1} 张图片`"
+            @click="openViewer(index)"
+          >
+            <img
+              :src="photo.url"
+              :alt="photo.title ?? poi.name"
+              class="gallery__img"
+              loading="lazy"
+              referrerpolicy="no-referrer"
+              @error="onPhotoError(photo.url)"
+            />
+          </button>
         </div>
       </section>
 
@@ -96,6 +133,15 @@
       </button>
       <button class="cta cta--primary" @click="goPlan">用它规划行程</button>
     </div>
+
+    <PhotoViewer
+      :open="viewerOpen"
+      :images="photos.map((photo) => photo.url)"
+      :start-index="viewerIndex"
+      :alt="poi?.name"
+      @close="viewerOpen = false"
+      @error="onPhotoError"
+    />
   </div>
 </template>
 
@@ -105,6 +151,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { showToast } from 'vant';
 import type { PoiDetail } from '@zhilv/contracts';
 import { addFavorite, fetchFavorites, fetchPoi, removeFavorite } from '@/api/http';
+import PhotoViewer from '@/components/PhotoViewer.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -113,11 +160,32 @@ const poi = ref<PoiDetail | null>(null);
 const loading = ref(true);
 const error = ref('');
 const coverFailed = ref(false);
+/** 加载失败的第三方图片：逐张剔除，避免出现破图 */
+const failedPhotoUrls = ref<string[]>([]);
+const viewerOpen = ref(false);
+const viewerIndex = ref(0);
 const favorited = ref(false);
 const favoriteId = ref<number | null>(null);
 const busy = ref(false);
 
 const poiId = computed(() => Number(route.params.id));
+
+/** 可用图片：接口已经限到 6 张，这里只剔除加载失败的 */
+const photos = computed(() =>
+  (poi.value?.photos ?? []).filter((photo) => !failedPhotoUrls.value.includes(photo.url)),
+);
+
+/** 封面降级链：实时图片 → 自有封面 → 渐变占位 */
+const heroSrc = computed(() => {
+  if (photos.value.length > 0) return photos.value[0]?.url ?? null;
+  if (coverFailed.value) return null;
+  return poi.value?.coverUrl ?? null;
+});
+
+/** 图片合规标注要能跳到来源页；外链由内容补全任务写入 */
+const amapLink = computed(
+  () => poi.value?.links.find((link) => link.platform === '高德地图')?.url ?? null,
+);
 
 const durationText = computed(() => {
   const minutes = poi.value?.suggestedMinutes ?? 0;
@@ -145,9 +213,31 @@ function goPlan(): void {
   void router.push('/plan');
 }
 
+/** 封面加载失败：是实时图片就剔掉换下一张/自有图，是自有图就退到渐变 */
+function onHeroError(): void {
+  const first = photos.value[0]?.url;
+  if (first) failedPhotoUrls.value = [...failedPhotoUrls.value, first];
+  else coverFailed.value = true;
+}
+
+/** 图集单张失败：从列表移除，不显示破图；全部失败时图集区自动隐藏 */
+function onPhotoError(url: string): void {
+  if (!failedPhotoUrls.value.includes(url)) {
+    failedPhotoUrls.value = [...failedPhotoUrls.value, url];
+  }
+}
+
+function openViewer(index: number): void {
+  viewerIndex.value = index;
+  viewerOpen.value = true;
+}
+
 async function load(): Promise<void> {
   loading.value = true;
   error.value = '';
+  failedPhotoUrls.value = [];
+  coverFailed.value = false;
+  viewerOpen.value = false;
   try {
     if (!Number.isInteger(poiId.value) || poiId.value <= 0) throw new Error('内容编号不正确');
     const detail = await fetchPoi(poiId.value);
@@ -271,6 +361,68 @@ onMounted(load);
   font-weight: 700;
   color: #fff;
   text-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+/* ---------- 介绍与图集 ---------- */
+.intro {
+  margin: 8px 0 0;
+  font-size: var(--zl-font-sm);
+  line-height: 1.85;
+  color: var(--zl-text-2);
+  white-space: pre-line;
+  word-break: break-word;
+}
+
+.gallery__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--zl-space-3);
+}
+
+.gallery__source {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  font-size: 10.5px;
+  color: var(--zl-text-3);
+  text-decoration: none;
+}
+
+.gallery__source--plain {
+  color: var(--zl-text-3);
+}
+
+.gallery {
+  margin-top: 10px;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.gallery::-webkit-scrollbar {
+  display: none;
+}
+
+.gallery__item {
+  flex: 0 0 116px;
+  height: 84px;
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--zl-border);
+  cursor: pointer;
+}
+
+.gallery__img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 /* ---------- 信息 ---------- */

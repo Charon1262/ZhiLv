@@ -17,6 +17,7 @@ export * from './admin-import';
 export * from './admin-geocode';
 export * from './admin-enrich';
 export * from './admin-content-extras';
+export * from './admin-intro';
 export * from './admin-analytics';
 export * from './admin-tag';
 export * from './proposal';

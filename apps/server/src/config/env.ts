@@ -47,6 +47,15 @@ const envSchema = z.object({
 
   /** 高德开放平台 Key；留空时交通耗时用本地直线距离估算 */
   AMAP_KEY: z.string().optional().default(''),
+
+  /**
+   * 点位图片实时展示（设计 08 §5）：图片不落库不缓存，因此这里的开关、限速与超时
+   * 是唯一的配额控制手段，配额吃紧时可整体关闭而不必发版。
+   * 用字符串而不是 z.coerce.boolean()：后者把字符串 "false" 判成 true。
+   */
+  AMAP_PHOTO_ENABLED: z.string().default('true'),
+  AMAP_PHOTO_QPS: z.string().default('3'),
+  AMAP_PHOTO_TIMEOUT_MS: z.string().default('1200'),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

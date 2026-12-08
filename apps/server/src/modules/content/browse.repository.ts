@@ -18,10 +18,21 @@ interface PoiRow {
   suggested_minutes: number | null;
   avg_cost: string;
   cover_url: string | null;
+  /** 已审核通过的介绍；未上线为 null（设计 08 §7） */
+  intro: string | null;
+  /** 高德 POI id，详情页取图时优先按它精确检索 */
+  vendor_ref: string | null;
   destination_id: number;
   destination_name: string;
   city_code: string;
   tags: string[];
+}
+
+/** 详情页仓储层返回值：图片由 service 实时拼装，不在库里 */
+export interface PoiDetailRow
+  extends Omit<PoiDetail, 'favorited' | 'photos'> {
+  /** 取图所需的检索条件；不对外返回 */
+  photoQuery: { name: string; cityName: string; vendorRef: string | null };
 }
 
 @Injectable()
@@ -70,10 +81,10 @@ export class BrowseRepository {
     return (rows as Array<Record<string, unknown>>).map((row) => this.toCard(row));
   }
 
-  async findPoiDetail(poiId: number): Promise<Omit<PoiDetail, 'favorited'> | null> {
+  async findPoiDetail(poiId: number): Promise<PoiDetailRow | null> {
     const { rows } = await this.db.query(
       `select p.id, p.name, p.poi_type, p.address, p.open_hours, p.suggested_minutes,
-              p.avg_cost, p.cover_url, p.destination_id,
+              p.avg_cost, p.cover_url, p.intro, p.vendor_ref, p.destination_id,
               d.name as destination_name, d.city_code,
               coalesce(array_agg(distinct t.name) filter (where t.name is not null), '{}') as tags
          from poi p
@@ -92,6 +103,7 @@ export class BrowseRepository {
 
     return {
       ...this.toCard(row),
+      intro: (row.intro ?? '').trim() || null,
       destination: {
         id: Number(row.destination_id),
         name: row.destination_name,
@@ -99,6 +111,12 @@ export class BrowseRepository {
       },
       links,
       tips,
+      photoQuery: {
+        name: row.name,
+        // 名称检索时用高德习惯的城市名（destination.name 即「上海市」这类）
+        cityName: row.destination_name,
+        vendorRef: row.vendor_ref ?? null,
+      },
     };
   }
 

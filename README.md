@@ -12,6 +12,7 @@
 - **协作**：邀请码加入、成员管理、所有者转让
 - **辅助**：城市天气（当前 + 7 天预报）、行前准备清单、场景贴士、最近删除恢复、打印版面
 - **内容**：城市与点位库、标签与理由规则、外链检测、运营看板
+- **图文**：景点详情页实时展示高德地点图片（不落库、不缓存）；介绍由大模型生成、后台人工审核后上线
 
 ## 技术栈
 
@@ -20,8 +21,8 @@
 | 后端 | Node.js 20/22 · NestJS 10 · TypeScript（strict） |
 | 数据 | PostgreSQL 16 · Redis 7（缓存 + BullMQ）· MinIO |
 | 前端 | Vue 3 · Vite · C 端 Vant ／ 后台 Element Plus |
-| AI | DeepSeek（对话理解、攻略抽取、行程调整提案） |
-| 外部服务 | 高德（地理编码 / 路径）、Open-Meteo（天气，无需 Key） |
+| AI | DeepSeek（对话理解、攻略抽取、行程调整提案、景点介绍生成） |
+| 外部服务 | 高德（地理编码 / 路径 / POI 图片与地点页外链）、Open-Meteo（天气，无需 Key） |
 | 部署 | Docker Compose · nginx 统一入口 |
 
 ## 目录结构
@@ -93,7 +94,7 @@ powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1 -App
 ## 常用命令
 
 ```powershell
-pnpm test                    # 单元测试（Vitest，102 项）
+pnpm test                    # 单元测试（Vitest，140 项）
 pnpm test:smoke              # 关键路径冒烟（需服务已启动）
 
 cd apps\server
@@ -103,14 +104,17 @@ npm run db:status            # 查看迁移状态
 
 结构变更请新增 `scripts/sql/migrations/000X_xxx.sql`，不要直接改 `schema.sql`（它只是快照）。
 
+> 改了后端逻辑请**同时重启 api 与 worker**：两者是独立进程，只更新 api 时新任务会被旧 worker 取走并丢弃（例如「AI 补全介绍」会一直停在排队中）。容器部署时 `docker compose ... up -d --build api worker`。
+
 ## 配置说明
 
 真实配置只放本地 `.env`，已被 `.gitignore` 排除；仓库里只提交 `*.env.example`。
 
 - `scripts\gen-env.ps1` 会创建 `.env` 并生成加密密钥；已存在的 `.env` 不会被覆盖
 - `PHONE_ENC_KEY` / `PHONE_HMAC_KEY` 一经使用**不可更换**：换掉会导致手机号解不开或查不到账号
-- `DEEPSEEK_API_KEY` 留空时对话回落到规则解析、AI 改一改不可用，主流程仍可走完
-- `AMAP_KEY` 留空时坐标补全与路径耗时校正降级为本地估算
+- `DEEPSEEK_API_KEY` 留空时对话回落到规则解析、AI 改一改与景点介绍生成不可用，主流程仍可走完
+- `AMAP_KEY` 留空时坐标补全、路径耗时校正、外链补全降级；景点详情页不出图（回退自有封面或占位）
+- 图片取图有独立开关与限速：`AMAP_PHOTO_ENABLED`（false 可整体关停）、`AMAP_PHOTO_QPS`（默认 3）、`AMAP_PHOTO_TIMEOUT_MS`（默认 1200）
 - 天气不需要 Key（Open-Meteo 免费接口）
 - `AUTH_TEST_CODE_MODE` 仅在开发环境可用；`NODE_ENV=production` 时服务端会拒绝启动
 
@@ -126,11 +130,13 @@ npm run db:status            # 查看迁移状态
 
 | 来源 | 用途 | 说明 |
 |---|---|---|
-| 高德开放平台 | 地理编码、路径耗时校正、内容字段补全 | 地址与营业时间仅作参考展示；名称、评分、图片、评价不落库，外部链接只做跳转 |
+| 高德开放平台 | 地理编码、路径耗时校正、内容字段补全、地点页外链、详情页图片 | 地址与营业时间仅作参考展示；名称、评分、评价不落库，外部链接只做跳转。详情页图片每次实时获取、**不落库不缓存**，失败时降级为自有封面或占位 |
 | Open-Meteo | 城市天气与 7 天预报 | 免费接口，无需 Key；按城市坐标查询，结果缓存 30 分钟 |
-| DeepSeek | 对话理解、攻略抽取、行程调整提案 | 只做语义理解与结构化输出，点位与时间仍由本地生成器决定 |
+| DeepSeek | 对话理解、攻略抽取、行程调整提案、景点介绍生成 | 只做语义理解与结构化输出，点位与时间仍由本地生成器决定；介绍只使用自有库字段生成，经人工审核后上线 |
 
 正式上线前应把内容字段替换为自有采编或已授权来源。图片来源见 `apps/web/public/poi/CREDITS.md`。
+
+> 高德数据的使用边界写在 [`docs/design/08.景点图文补全设计.md`](docs/design/08.景点图文补全设计.md) §3.1：按《高德地图开放平台服务协议》3.5，图片只能即时展示、不得存储或转存；对外商业运营前需确认技术服务许可（协议 3.2）。
 
 ## 许可证
 

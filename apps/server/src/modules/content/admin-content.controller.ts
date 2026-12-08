@@ -15,6 +15,8 @@ import {
 import { ErrorCode } from '@zhilv/contracts';
 import type {
   AdminDestinationRow,
+  AdminIntroFilter,
+  AdminIntroRow,
   AdminIssueRow,
   AdminPoiDetail,
   AdminPoiRow,
@@ -24,12 +26,17 @@ import type {
   ImportPreviewResult,
   GeocodeResult,
   EnrichResult,
+  IntroBatchAccepted,
+  IntroReviewResult,
 } from '@zhilv/contracts';
 import {
+  adminIntroFilterSchema,
   calibrateSchema,
   createDestinationSchema,
   createPoiSchema,
   handleIssueSchema,
+  introGenerateSchema,
+  introReviewSchema,
   poiFieldSchema,
   updateDestinationSchema,
   updatePoiSchema,
@@ -37,12 +44,40 @@ import {
   importApplySchema,
   importPreviewSchema,
 } from '@zhilv/contracts';
+import { z } from 'zod';
 import { parseOrThrow } from '../../shared/common/validate';
 import { AdminGuard, CurrentAdmin, RequirePermission } from '../../shared/auth/admin.guard';
 import { AdminContentService } from './admin-content.service';
 import { AdminImportService } from './admin-import.service';
 import { CoordinateService } from './coordinate.service';
 import { EnrichService } from './enrich.service';
+import { IntroService } from './intro.service';
+
+/**
+ * 待审列表的 query 校验。
+ * 只在后台列表使用，不放进 contracts（设计 08 §9.2）。
+ * status 仅支持 pending / rejected：已上线与否看 poi.intro 是否为空，不走该列表。
+ */
+const introListQuerySchema = z.object({
+  status: z.enum(['pending', 'rejected']).default('pending'),
+  destinationId: z.coerce.number().int().positive().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20),
+});
+
+/** 内容列表的介绍筛选：取值非法直接 400，避免把脏值带进 SQL */
+function parseIntroFilter(raw: string | undefined): AdminIntroFilter | undefined {
+  if (!raw) return undefined;
+  const parsed = adminIntroFilterSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new BadRequestException({
+      code: ErrorCode.ValidationFailed,
+      message: '参数校验失败',
+      data: { errors: [{ field: 'introStatus', reason: '只能是 none / pending / rejected / approved' }] },
+    });
+  }
+  return parsed.data;
+}
 
 /** M14 内容库后台：城市、内容、字段校准、上下架、待校准清单、同步 */
 @Controller('admin/v1')
@@ -53,6 +88,7 @@ export class AdminContentController {
     private readonly importer: AdminImportService,
     private readonly coordinates: CoordinateService,
     private readonly enricher: EnrichService,
+    private readonly intro: IntroService,
   ) {}
 
   /* --------------------------------- 城市 --------------------------------- */
@@ -91,6 +127,7 @@ export class AdminContentController {
     @Query('destinationId') destinationId?: string,
     @Query('type') poiType?: string,
     @Query('status') status?: string,
+    @Query('introStatus') introStatus?: string,
     @Query('keyword') keyword?: string,
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
@@ -99,10 +136,51 @@ export class AdminContentController {
       destinationId: destinationId ? Number(destinationId) : undefined,
       poiType: poiType || undefined,
       status: status || undefined,
+      introStatus: parseIntroFilter(introStatus),
       keyword: keyword || undefined,
       page: Math.max(1, Number(page) || 1),
       pageSize: Math.min(50, Math.max(1, Number(pageSize) || 20)),
     });
+  }
+
+  /* ---------------------------- 介绍生成与审核 ---------------------------- */
+  // 本节必须声明在 @Get('pois/:id') 之前：Express 按声明顺序匹配，
+  // 否则 GET pois/intros 会先命中动态路由 :id，被 ParseIntPipe 判成 400。
+
+  @Post('pois/intro/generate')
+  @HttpCode(202)
+  @RequirePermission('content.poi.update')
+  generateIntros(
+    @CurrentAdmin() admin: AdminIdentity,
+    @Body() body: unknown,
+  ): Promise<IntroBatchAccepted> {
+    return this.intro.generate(parseOrThrow(introGenerateSchema, body), admin.id);
+  }
+
+  @Get('pois/intros')
+  @RequirePermission('content.poi.read')
+  async intros(
+    @Query() query: Record<string, string | undefined>,
+  ): Promise<{ items: AdminIntroRow[]; total: number; page: number; pageSize: number }> {
+    const input = parseOrThrow(introListQuerySchema, query);
+    const result = await this.intro.listIntros(
+      input.status,
+      input.destinationId,
+      input.page,
+      input.pageSize,
+    );
+    return { ...result, page: input.page, pageSize: input.pageSize };
+  }
+
+  @Post('pois/:poiId/intro/review')
+  @HttpCode(200)
+  @RequirePermission('content.poi.update')
+  reviewIntro(
+    @CurrentAdmin() admin: AdminIdentity,
+    @Param('poiId', ParseIntPipe) poiId: number,
+    @Body() body: unknown,
+  ): Promise<IntroReviewResult> {
+    return this.intro.review(poiId, parseOrThrow(introReviewSchema, body), admin.id);
   }
 
   @Get('pois/:id')

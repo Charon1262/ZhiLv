@@ -7,6 +7,7 @@ import type {
   CreateLinkInput,
   CreateTipInput,
   LinkCheckResult,
+  LinkFillResult,
   LinkStats,
   TipTargetInput,
   TipTriggerInput,
@@ -15,6 +16,14 @@ import type {
 } from '@zhilv/contracts';
 import { DbService } from '../../shared/db/db.module';
 import { AuditService } from '../../shared/audit/audit.module';
+import { AmapPoiService } from '../../shared/map/amap-poi.service';
+
+/** 单次补全的默认条数：每条要调一次高德，个人 Key 有 QPS 限制 */
+const FILL_DEFAULT_LIMIT = 20;
+/** 相邻两次高德检索的最小间隔，避开个人 Key 的 QPS 限制 */
+const FILL_INTERVAL_MS = 260;
+/** 高德地点页外链的平台名：与 EnrichService 写入的保持一致，便于去重 */
+const AMAP_PLATFORM = '高德地图';
 
 /**
  * M16 贴士素材 + M17 外链管理。
@@ -27,6 +36,7 @@ export class AdminContentExtrasService {
   constructor(
     private readonly db: DbService,
     private readonly audit: AuditService,
+    private readonly amap: AmapPoiService,
   ) {}
 
   /* --------------------------------- 贴士 --------------------------------- */
@@ -373,6 +383,109 @@ export class AdminContentExtrasService {
     return { checked: targets.length, valid, invalid };
   }
 
+  /**
+   * 一键补全高德地点页外链。
+   *
+   * 只做「确定性推导」：按点位名称+城市检索高德，命中后写入 `https://www.amap.com/place/{poiId}`。
+   * 不生成任何猜测出来的官网/购票 URL——错链比没链更糟，用户点进去会落到错误页面。
+   * 写入后立刻 HEAD 检测一次，把能打开的标 valid，打不开的标 invalid 交人工处理。
+   */
+  async fillAmapLinks(adminId: number, limit = FILL_DEFAULT_LIMIT): Promise<LinkFillResult> {
+    if (!this.amap.configured) {
+      throw new BadRequestException({
+        code: ErrorCode.ValidationFailed,
+        message: '未配置 AMAP_KEY，无法补全高德外链',
+      });
+    }
+
+    const { rows } = await this.db.query(
+      `select p.id, p.name, d.name as city
+         from poi p
+         join destination d on d.id = p.destination_id
+        where p.status = 'visible'
+          and not exists (
+            select 1 from external_link l
+             where l.poi_id = p.id and l.platform = $2
+          )
+        order by p.id asc
+        limit $1`,
+      [limit, AMAP_PLATFORM],
+    );
+    const candidates = rows as Array<{ id: number; name: string; city: string }>;
+
+    const result: LinkFillResult = {
+      scanned: candidates.length,
+      added: 0,
+      valid: 0,
+      invalid: 0,
+      missed: [],
+      aborted: null,
+    };
+    if (candidates.length === 0) return result;
+
+    const addedIds: Array<{ id: number; url: string }> = [];
+    for (const poi of candidates) {
+      const lookup = await this.amap.lookup(poi.name, poi.city);
+
+      if (lookup.state === 'unavailable') {
+        // 限流/未配置/网络失败：不能据此判定点位不存在，提前结束本轮，已写入的保留
+        result.aborted = '高德检索暂不可用（限流或网络异常），本轮提前结束';
+        break;
+      }
+      if (lookup.state === 'not_found') {
+        result.missed.push({ id: poi.id, name: poi.name });
+        await sleep(FILL_INTERVAL_MS);
+        continue;
+      }
+
+      const detail = lookup.detail;
+      const { rows: inserted } = await this.db.query(
+        `insert into external_link (poi_id, platform, url, link_type, status)
+         values ($1, $2, $3, 'info', 'unknown') returning id`,
+        [poi.id, AMAP_PLATFORM, detail.pageUrl],
+      );
+      addedIds.push({ id: Number((inserted[0] as { id: number }).id), url: detail.pageUrl });
+      result.added += 1;
+
+      // 顺手把真实高德 POI id 写进 vendor_ref：详情页取图会走 ID 检索，比名称检索准得多。
+      // 加 not exists 兜底，避免两个点位指向同一高德 id 时撞 uk_poi_vendor_ref。
+      await this.db.query(
+        `update poi
+            set vendor_ref = coalesce(vendor_ref, $2),
+                last_synced_at = now(),
+                updated_at = now()
+          where id = $1
+            and (vendor_ref is null or vendor_ref = $2)
+            and not exists (select 1 from poi x where x.vendor_ref = $2 and x.id <> $1)`,
+        [poi.id, detail.id],
+      );
+
+      await sleep(FILL_INTERVAL_MS);
+    }
+
+    // 只检测本次新增的链接：不动已有链接的 24 小时节流
+    for (const link of addedIds) {
+      const ok = await this.probe(link.url);
+      if (ok) result.valid += 1;
+      else result.invalid += 1;
+      await this.db.query(
+        `update external_link set status = $2, last_checked_at = now() where id = $1`,
+        [link.id, ok ? 'valid' : 'invalid'],
+      );
+    }
+
+    await this.audit.record({
+      actorId: adminId,
+      actorType: 'admin',
+      action: 'link.fill_amap',
+      detail: { scanned: result.scanned, added: result.added, missed: result.missed.length },
+    });
+    this.logger.log(
+      `高德外链补全：扫描 ${result.scanned}，写入 ${result.added}，有效 ${result.valid}，失效 ${result.invalid}，未命中 ${result.missed.length}`,
+    );
+    return result;
+  }
+
   private async probe(url: string): Promise<boolean> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 3000);
@@ -385,4 +498,8 @@ export class AdminContentExtrasService {
       clearTimeout(timer);
     }
   }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }

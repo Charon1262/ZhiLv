@@ -2,12 +2,33 @@ import { Injectable } from '@nestjs/common';
 import { DbService } from '../../shared/db/db.module';
 import type {
   AdminDestinationRow,
+  AdminIntroFilter,
   AdminIssueRow,
   AdminPoiDetail,
   AdminPoiRow,
   PoiFieldSourceItem,
   SyncBatchRow,
 } from '@zhilv/contracts';
+
+/**
+ * 介绍状态筛选的 SQL 片段。
+ * 取值来自契约里的封闭枚举，不拼接外部输入，因此可以直接内联；
+ * 「已上线」在库里没有独立状态，等价于 `intro is not null`。
+ */
+function introFilterSql(filter: AdminIntroFilter | undefined): string {
+  switch (filter) {
+    case 'pending':
+      return `p.intro_status = 'pending'`;
+    case 'rejected':
+      return `p.intro_status = 'rejected'`;
+    case 'none':
+      return `p.intro_status = 'none' and p.intro is null`;
+    case 'approved':
+      return `p.intro is not null`;
+    default:
+      return 'true';
+  }
+}
 
 /** 可人工校准的字段与 poi 列名映射（BR-05 的白名单） */
 export const CALIBRATABLE_FIELDS: Record<string, string> = {
@@ -102,6 +123,7 @@ export class AdminContentRepository {
     destinationId?: number;
     poiType?: string;
     status?: string;
+    introStatus?: AdminIntroFilter;
     keyword?: string;
     page: number;
     pageSize: number;
@@ -110,11 +132,13 @@ export class AdminContentRepository {
     const where = `where ($1::bigint is null or p.destination_id = $1)
                      and ($2::text is null or p.poi_type = $2)
                      and ($3::text is null or p.status = $3)
-                     and ($4::text is null or p.name ilike '%' || $4 || '%')`;
+                     and ($4::text is null or p.name ilike '%' || $4 || '%')
+                     and (${introFilterSql(params.introStatus)})`;
 
     const { rows } = await this.db.query(
       `select p.id, p.destination_id, d.name as destination_name, p.poi_type, p.name, p.address,
               p.open_hours, p.suggested_minutes, p.avg_cost, p.status, p.last_synced_at,
+              p.intro, p.intro_draft, p.intro_status,
               coalesce(array_agg(distinct t.name) filter (where t.name is not null), '{}') as tags,
               coalesce(array_agg(distinct fs.field_name) filter (where fs.manual_value is not null), '{}') as calibrated,
               (select count(*) from content_issue ci where ci.poi_id = p.id and ci.status = 'open')::int as open_issues
@@ -150,6 +174,9 @@ export class AdminContentRepository {
       calibratedFields: (row.calibrated as string[]) ?? [],
       openIssues: Number(row.open_issues ?? 0),
       lastSyncedAt: row.last_synced_at ? (row.last_synced_at as Date).toISOString() : null,
+      intro: ((row.intro as string | null) ?? '').trim() || null,
+      introDraft: ((row.intro_draft as string | null) ?? '').trim() || null,
+      introStatus: String(row.intro_status ?? 'none') as AdminPoiRow['introStatus'],
     }));
 
     return { items, total: Number((countRows[0] as { total: number }).total ?? 0) };
@@ -159,7 +186,7 @@ export class AdminContentRepository {
     const { rows } = await this.db.query(
       `select p.id, p.destination_id, d.name as destination_name, p.poi_type, p.name, p.address,
               p.open_hours, p.suggested_minutes, p.avg_cost, p.status, p.cover_url, p.extra,
-              p.last_synced_at,
+              p.last_synced_at, p.intro, p.intro_draft, p.intro_status,
               coalesce(array_agg(distinct t.name) filter (where t.name is not null), '{}') as tags
          from poi p
          join destination d on d.id = p.destination_id
@@ -195,6 +222,9 @@ export class AdminContentRepository {
       calibratedFields: sources.filter((item) => item.manualValue !== null).map((item) => item.field),
       openIssues: issues.filter((item) => item.status === 'open').length,
       lastSyncedAt: row.last_synced_at ? (row.last_synced_at as Date).toISOString() : null,
+      intro: ((row.intro as string | null) ?? '').trim() || null,
+      introDraft: ((row.intro_draft as string | null) ?? '').trim() || null,
+      introStatus: String(row.intro_status ?? 'none') as AdminPoiRow['introStatus'],
       sources,
       links,
       issues,

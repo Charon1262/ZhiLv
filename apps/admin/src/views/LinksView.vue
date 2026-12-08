@@ -3,9 +3,13 @@
     <header class="page__head">
       <div>
         <h2 class="page__title">外链管理</h2>
-        <p class="page__desc">维护点位的外部链接；检测失败会标记失效并记入供给健康度。</p>
+        <p class="page__desc">
+          维护点位的外部链接；检测失败会标记失效并记入供给健康度。一键补全只补「高德地图」地点页，
+          官网/购票入口仍需手动维护（AI 不联网，猜出来的链接容易点错）。
+        </p>
       </div>
       <div class="page__actions">
+        <el-button :loading="filling" @click="onFill">一键补全高德外链</el-button>
         <el-button :loading="checking" @click="onCheck">批量检测</el-button>
         <el-button type="primary" @click="openCreate">新增外链</el-button>
       </div>
@@ -98,12 +102,14 @@ import {
   deleteLink,
   fetchLinkStats,
   fetchLinks,
+  fillAmapLinks,
 } from '@/api/admin';
 
 const links = ref<AdminLinkRow[]>([]);
 const stats = ref<LinkStats>({ total: 0, valid: 0, invalid: 0, unknown: 0 });
 const loading = ref(false);
 const checking = ref(false);
+const filling = ref(false);
 const saving = ref(false);
 const dialog = ref(false);
 
@@ -171,6 +177,33 @@ async function submit(): Promise<void> {
     ElMessage.error((err as Error).message);
   } finally {
     saving.value = false;
+  }
+}
+
+/**
+ * 一键补全「高德地图」地点页外链。
+ * 只补可确定性推导的链接（高德 POI 详情页），写入后立刻做一次有效性检测；
+ * 每次最多处理 50 个点位，没补完可以再点一次（scanned 为 0 说明已经补完）。
+ */
+async function onFill(): Promise<void> {
+  filling.value = true;
+  try {
+    const result = await fillAmapLinks();
+    if (result.scanned === 0) {
+      ElMessage.success('已经没有缺高德外链的点位了');
+    } else {
+      const rest = result.scanned - result.added;
+      ElMessage.success(
+        `扫描 ${result.scanned} 个点位：补上 ${result.added} 条（有效 ${result.valid}，失效 ${result.invalid}），未命中 ${result.missed.length}` +
+          (rest > 0 ? `，还有 ${rest} 条未处理，可再点一次` : ''),
+      );
+    }
+    if (result.aborted) ElMessage.warning(result.aborted);
+    await load();
+  } catch (err) {
+    ElMessage.error((err as Error).message);
+  } finally {
+    filling.value = false;
   }
 }
 

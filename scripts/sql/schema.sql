@@ -298,6 +298,14 @@ CREATE TABLE public.poi (
     last_synced_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    intro text,
+    intro_draft text,
+    intro_status character varying(16) DEFAULT 'none'::character varying NOT NULL,
+    intro_generated_at timestamp with time zone,
+    intro_reviewed_by bigint,
+    intro_reviewed_at timestamp with time zone,
+    CONSTRAINT ck_poi_intro_draft CHECK (((intro_status)::text <> 'pending'::text) OR (intro_draft IS NOT NULL)),
+    CONSTRAINT ck_poi_intro_status CHECK (((intro_status)::text = ANY ((ARRAY['none'::character varying, 'pending'::character varying, 'rejected'::character varying])::text[]))),
     CONSTRAINT ck_poi_score CHECK (((completeness_score >= 0) AND (completeness_score <= 100))),
     CONSTRAINT ck_poi_source CHECK (((source)::text = ANY ((ARRAY['vendor'::character varying, 'manual'::character varying, 'import'::character varying])::text[]))),
     CONSTRAINT ck_poi_status CHECK (((status)::text = ANY ((ARRAY['visible'::character varying, 'offline'::character varying])::text[]))),
@@ -828,6 +836,8 @@ CREATE INDEX idx_member_user ON public.trip_member USING btree (user_id, joined_
 CREATE INDEX idx_node_poi ON public.trip_node USING btree (poi_id) WHERE (poi_id IS NOT NULL);
 CREATE INDEX idx_node_trip ON public.trip_node USING btree (trip_id, trip_day_id, seq);
 CREATE INDEX idx_poi_city_type ON public.poi USING btree (destination_id, poi_type, status);
+CREATE INDEX idx_poi_intro_missing ON public.poi USING btree (destination_id) WHERE ((intro IS NULL) AND ((status)::text = 'visible'::text));
+CREATE INDEX idx_poi_intro_status ON public.poi USING btree (intro_status, updated_at DESC);
 CREATE INDEX idx_poi_source ON public.poi USING btree (source, created_at DESC);
 CREATE INDEX idx_poi_name_trgm ON public.poi USING gin (name public.gin_trgm_ops);
 CREATE INDEX idx_poi_tag_tag ON public.poi_tag USING btree (tag_id);

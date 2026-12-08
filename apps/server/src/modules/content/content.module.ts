@@ -4,6 +4,7 @@ import { BrowseController } from './browse.controller';
 import { BrowseRepository } from './browse.repository';
 import { BrowseService } from './browse.service';
 import { AdminContentController } from './admin-content.controller';
+import { AdminTaskController } from './admin-task.controller';
 import { AdminTagController } from './admin-tag.controller';
 import { AdminTagService } from './admin-tag.service';
 import { AdminContentExtrasService } from './admin-content-extras.service';
@@ -13,6 +14,8 @@ import { AdminContentService } from './admin-content.service';
 import { AdminImportService } from './admin-import.service';
 import { CoordinateService } from './coordinate.service';
 import { EnrichService } from './enrich.service';
+import { IntroRepository } from './intro.repository';
+import { IntroService } from './intro.service';
 import { ContentRepository } from './content.repository';
 import { ContentService } from './content.service';
 
@@ -22,8 +25,8 @@ import { ContentService } from './content.service';
  */
 @Module({
   imports: [TravelModule],
-  controllers: [BrowseController, AdminContentController, AdminTipController, AdminLinkController, AdminTagController],
-  providers: [ContentRepository, ContentService, BrowseRepository, BrowseService, AdminContentRepository, AdminContentService, AdminContentExtrasService, AdminTagService, AdminImportService, CoordinateService, EnrichService],
+  controllers: [BrowseController, AdminContentController, AdminTaskController, AdminTipController, AdminLinkController, AdminTagController],
+  providers: [ContentRepository, ContentService, BrowseRepository, BrowseService, AdminContentRepository, AdminContentService, AdminContentExtrasService, AdminTagService, AdminImportService, CoordinateService, EnrichService, IntroRepository, IntroService],
   exports: [ContentService],
 })
 export class ContentModule {}
