@@ -74,6 +74,23 @@ const plan = {
   ],
 };
 
+/* 地图卡示意数据：按时间轴顺序排列；x / y 为占位地图内的百分比坐标，
+   为 null 表示该点位暂无坐标（仅视觉示意，不接任何地图服务） */
+const MAP_POINTS = [
+  { node: "d1:n1", name: "上海博物馆", x: 24, y: 30 },
+  { node: "d1:n2", name: "老吉士酒家", x: 36, y: 44 },
+  { node: "d1:n3", name: "武康路历史街区", x: 14, y: 46 },
+  { node: "d1:n4", name: "南翔小笼（豫园店）", x: 28, y: 62 },
+  { node: "d1:n5", name: "外滩", x: 42, y: 78 },
+  { node: "d2:n9", name: "平江路历史街区", x: 58, y: 30 },
+  { node: "d2:n10", name: "松鹤楼（观前街店）", x: 70, y: 44 },
+  { node: "d2:n11", name: "苏州博物馆", x: 64, y: 16 },
+  { node: "d2:n12", name: "山塘街小吃", x: 84, y: 26 },
+  { node: "d2:n13", name: "平江路精品民宿", x: null, y: null },
+  { node: "d3:n15", name: "拙政园", x: 78, y: 60 },
+  { node: "d3:n16", name: "吴门人家", x: null, y: null },
+];
+
 const CANDIDATES = {
   上海: {
     sight: [
@@ -224,6 +241,7 @@ function renderPlan() {
     </div>`;
 
   renderReport(spent, over);
+  renderMapCard();
 
   $("#planDays").innerHTML = plan.days.map(renderDay).join("");
   updateAgentContext();
@@ -263,6 +281,30 @@ function renderReport(spent, over) {
       <span class="rule-item__icon rule-item__icon--ok">↧</span>
       <div><span class="rule-item__name">降档记录</span><br /><span class="muted">D2 住宿由 4 星酒店（¥1,040）改为平江路精品民宿（¥620），节省 ¥420</span></div>
     </div>`;
+}
+
+function renderMapCard() {
+  const nodeIds = new Set(plan.days.flatMap((d) => d.items.map((i) => `${d.id}:${i.id}`)));
+  const points = MAP_POINTS.filter((p) => nodeIds.has(p.node));
+  const located = points.filter((p) => p.x !== null && p.y !== null);
+  const missing = points.length - located.length;
+
+  $("#mapSummary").textContent =
+    `${plan.title} · ${plan.days.length} 天 · ${points.length} 个点位` +
+    (missing ? ` · ${missing} 个点位暂无坐标` : "");
+
+  // 占位地图最多显示 6 个标记，序号即时间轴顺序
+  $("#mapPins").innerHTML = located
+    .slice(0, 6)
+    .map(
+      (p, i) =>
+        `<div class="map-card__pin" data-node="${p.node}" title="${p.name}" style="left:${p.x}%;top:${p.y}%">${i + 1}</div>`
+    )
+    .join("");
+
+  const miss = $("#mapMissing");
+  miss.textContent = missing ? `${missing} 个点位暂无坐标，未显示在地图上` : "";
+  miss.hidden = !missing;
 }
 
 function renderDay(day) {
@@ -726,6 +768,12 @@ $("#btnEdit").addEventListener("click", () => {
 
 /* 报告展开 */
 $("#reportHead").addEventListener("click", () => $("#report").classList.toggle("is-open"));
+
+/* 地图卡展开 / 收起 */
+$("#mapToggle").addEventListener("click", () => {
+  const isOpen = $("#mapCard").classList.toggle("is-open");
+  $("#mapToggleText").textContent = isOpen ? "收起" : "展开地图";
+});
 
 /* 预算超支 */
 $("#btnAllowOver").addEventListener("click", () => {

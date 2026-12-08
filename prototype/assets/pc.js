@@ -1,4 +1,4 @@
-﻿/* ===========================================================
+/* ===========================================================
    知旅原型 · PC 查看端（只读，无编辑入口）
    =========================================================== */
 
@@ -151,6 +151,13 @@ function renderDays() {
 }
 
 /* ---------- 交互 ---------- */
+function toggleMap() {
+  const card = $("#mapCard");
+  const open = card.classList.toggle("is-open");
+  $("#mapToggleText").textContent = open ? "收起" : "展开地图";
+  $("#mapToggle").setAttribute("aria-expanded", String(open));
+}
+
 function openNode(key) {
   const [label, idx] = key.split(":");
   const day = DAYS.find((d) => d.label === label);
@@ -177,6 +184,11 @@ function toast(msg) {
 }
 
 document.addEventListener("click", (e) => {
+  if (e.target.closest("#mapToggle")) return toggleMap();
+
+  const pin = e.target.closest(".pc-map__pin");
+  if (pin) return openNode(pin.dataset.node);
+
   const node = e.target.closest(".pc-node");
   if (node) return openNode(node.dataset.node);
 

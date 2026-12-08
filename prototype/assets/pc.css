@@ -436,3 +436,109 @@ body.pc {
   opacity: 1;
   transform: translate(-50%, 0);
 }
+
+/* ---------- 行程地图卡 / 导航入口 ---------- */
+.pc-map {
+  background: var(--card);
+  border: 1px solid var(--line-2);
+  border-radius: 14px;
+  padding: 13px 16px;
+  margin-top: 14px;
+}
+.pc-map__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pc-map__title {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+.pc-map__toggle {
+  margin-left: auto;
+}
+.pc-map__arrow {
+  transition: transform 0.18s;
+}
+.pc-map.is-open .pc-map__arrow {
+  transform: rotate(180deg);
+}
+.pc-map__summary {
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.pc-map__body {
+  display: none;
+  margin-top: 12px;
+}
+.pc-map.is-open .pc-map__body {
+  display: block;
+}
+
+/* 地图占位区：内联渐变 + 网格，模拟地图底图 */
+.pc-map__canvas {
+  position: relative;
+  height: 260px;
+  border-radius: 11px;
+  border: 1px solid var(--line-2);
+  overflow: hidden;
+  background:
+    repeating-linear-gradient(0deg, transparent 0 42px, var(--line-2) 42px 43px),
+    repeating-linear-gradient(90deg, transparent 0 58px, var(--line-2) 58px 59px),
+    linear-gradient(150deg, var(--brand-soft) 0%, #fff 62%, var(--line-2) 100%);
+}
+.pc-map__pin {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--brand);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  box-shadow: var(--shadow-sm);
+  transition: background 0.14s, transform 0.14s;
+}
+.pc-map__pin:hover {
+  background: var(--brand-2);
+  transform: translate(-50%, -50%) scale(1.08);
+}
+.pc-map__mark {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--card);
+  font-size: 10.5px;
+  color: var(--faint);
+}
+.pc-map__hint {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--faint);
+  line-height: 1.5;
+}
+
+/* 详情抽屉：导航入口 */
+.pc-map-nav {
+  margin-top: 14px;
+}
+.pc-map-nav__btn {
+  width: 100%;
+}
+.pc-map-nav__hint {
+  margin-top: 6px;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--faint);
+}
+

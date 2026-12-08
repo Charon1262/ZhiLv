@@ -15,6 +15,7 @@
   <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
   <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.4"/><circle cx="18" cy="18" r="2.4"/><path d="M8.5 6H14a4 4 0 0 1 0 8h-4a4 4 0 0 0 0 8h6"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9.5l6 6 6-6"/></symbol>
 </svg>
 
 <div class="pc-top">
@@ -87,6 +88,31 @@
       </section>
     </div>
 
+    <!-- 行程地图卡（折叠）：位于时间轴区域最顶部 -->
+    <section class="pc-map" id="mapCard">
+      <div class="pc-map__head">
+        <div class="pc-map__title">行程地图</div>
+        <button class="btn btn--ghost btn--sm pc-map__toggle" id="mapToggle" aria-expanded="false" aria-controls="mapBody">
+          <span id="mapToggleText">展开地图</span>
+          <svg class="icon icon--sm pc-map__arrow"><use href="#i-chev"/></svg>
+        </button>
+      </div>
+      <div class="pc-map__summary">上海 · 苏州 · 3 天 · 12 个点位 · 2 个点位暂无坐标</div>
+
+      <div class="pc-map__body" id="mapBody">
+        <div class="pc-map__canvas">
+          <button class="pc-map__pin" style="left:22%;top:24%" data-node="D1:0" title="上海博物馆">1</button>
+          <button class="pc-map__pin" style="left:40%;top:47%" data-node="D1:2" title="武康路历史街区">2</button>
+          <button class="pc-map__pin" style="left:57%;top:70%" data-node="D1:4" title="外滩">3</button>
+          <button class="pc-map__pin" style="left:27%;top:78%" data-node="D2:1" title="平江路历史街区">4</button>
+          <button class="pc-map__pin" style="left:46%;top:58%" data-node="D2:3" title="苏州博物馆">5</button>
+          <button class="pc-map__pin" style="left:72%;top:36%" data-node="D3:0" title="拙政园">6</button>
+          <div class="pc-map__mark">地图来自高德地图</div>
+        </div>
+        <div class="pc-map__hint">序号与时间轴顺序一致；点击标记可查看该节点</div>
+      </div>
+    </section>
+
     <div class="pc-days" id="pcDays"></div>
   </main>
 
@@ -104,6 +130,13 @@
       <div style="height:110px;border-radius:11px;margin-top:14px;background:linear-gradient(140deg,#dde7f2,#c6d6e8);display:grid;place-items:center;color:#7a8fa6;font-size:12px" id="nodeImage">图片占位</div>
 
       <div class="mt-12" id="nodeKv"></div>
+
+      <div class="pc-map-nav">
+        <a class="btn btn--ghost pc-map-nav__btn" id="btnNavAmap" target="_blank" rel="noopener noreferrer" href="https://uri.amap.com/navigation?to=121.4737,31.2304,上海博物馆&amp;mode=car&amp;callnative=1&amp;src=zhilv">
+          <svg class="icon icon--sm"><use href="#i-route"/></svg>导航到此地点
+        </a>
+        <div class="pc-map-nav__hint">将在新标签页打开高德地图网页版，起点需自行选择</div>
+      </div>
 
       <div class="badge badge--info mt-12">时间均为系统推算</div>
       <p class="small muted mt-8" style="line-height:1.65">开放时间来自第三方数据，停留时长与交通耗时为预估。PC 端不支持修改，如需调整请到移动端。</p>

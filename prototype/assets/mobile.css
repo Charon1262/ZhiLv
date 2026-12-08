@@ -1713,3 +1713,109 @@ body.proto-mobile {
   gap: 8px;
   margin-top: 9px;
 }
+
+/* ---------- 方案页地图卡 ---------- */
+
+.map-card {
+  margin-top: 12px;
+  padding: 12px 14px 13px;
+}
+.map-card__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.map-card__title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.map-card__toggle {
+  flex: none;
+  margin-left: auto;
+}
+.map-card__chev {
+  transition: transform 0.2s;
+}
+.map-card.is-open .map-card__chev {
+  transform: rotate(180deg);
+}
+.map-card__summary {
+  margin-top: 5px;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--faint);
+}
+.map-card__body {
+  display: none;
+  margin-top: 10px;
+}
+.map-card.is-open .map-card__body {
+  display: block;
+}
+.map-card__canvas {
+  position: relative;
+  height: 180px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line-2);
+  background:
+    radial-gradient(150px 86px at 14% 82%, var(--line-2) 0%, transparent 72%),
+    radial-gradient(170px 96px at 84% 16%, var(--line-2) 0%, transparent 72%),
+    linear-gradient(135deg, var(--brand-soft) 0%, var(--line-2) 55%, var(--brand-soft) 100%);
+  overflow: hidden;
+}
+.map-card__pins {
+  position: absolute;
+  inset: 0;
+}
+.map-card__pin {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  color: #fff;
+  background: var(--brand-2);
+  border: 1.5px solid #fff;
+  box-shadow: var(--shadow-sm);
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+}
+.map-card__pin:active {
+  background: var(--brand);
+}
+.map-card__watermark {
+  position: absolute;
+  right: 7px;
+  bottom: 6px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--card);
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--faint);
+}
+.map-card__hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.map-card__hint svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--brand-2);
+}
+.map-card__miss {
+  margin-top: 4px;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--faint);
+}

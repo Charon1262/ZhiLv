@@ -511,6 +511,29 @@
           <div class="report__body" id="reportBody"></div>
         </div>
 
+        <!-- 行程地图卡（视觉原型：不接地图 SDK、不发网络请求） -->
+        <div class="card map-card" id="mapCard">
+          <div class="map-card__head">
+            <div class="map-card__title">行程地图</div>
+            <button class="btn btn--xs btn--soft map-card__toggle" id="mapToggle" type="button">
+              <span id="mapToggleText">展开地图</span>
+              <svg class="icon icon--sm map-card__chev"><use href="#i-chev-down"/></svg>
+            </button>
+          </div>
+          <div class="map-card__summary" id="mapSummary">上海 · 苏州 · 3 天 · 12 个点位</div>
+          <div class="map-card__body" id="mapBody">
+            <div class="map-card__canvas" id="mapCanvas">
+              <div class="map-card__pins" id="mapPins"></div>
+              <div class="map-card__watermark">地图来自高德地图</div>
+            </div>
+            <div class="map-card__hint">
+              <svg class="icon icon--xs"><use href="#i-info"/></svg>
+              <span>序号与时间轴顺序一致；点开地图上的标记可查看该节点</span>
+            </div>
+            <div class="map-card__miss" id="mapMissing">2 个点位暂无坐标，未显示在地图上</div>
+          </div>
+        </div>
+
         <div id="planDays"></div>
 
         <div class="card card__pad mt-16" style="background:#fffdf9;border-color:#f0e2cf">
