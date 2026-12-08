@@ -5,6 +5,29 @@
 输入目的地、日期、同行人与预算，生成一份可编辑的逐日行程；支持对话式规划、攻略导入、同行人协作与 AI 调整。
 配套运营后台，用于维护城市与点位内容、标签规则和场景贴士。
 
+## 界面预览
+
+**C 端**（首页 / 行程详情 / 景点详情）
+
+<p align="center">
+  <img src="docs/images/c-home.png" width="240" alt="C 端首页：一句话或表单开始规划，下方列出我的行程">
+  <img src="docs/images/c-trip-detail.png" width="240" alt="行程详情：逐日时间轴、预算与四类目、行前准备清单">
+  <img src="docs/images/c-poi-detail.png" width="240" alt="景点详情：实时高德图片、AI 生成并经审核上线的介绍">
+</p>
+
+**运营后台**（内容库 / 介绍审核 / 外链管理）
+
+<p align="center">
+  <img src="docs/images/admin-content.png" width="620" alt="内容库：点位列表带介绍列与介绍状态筛选">
+  <img src="docs/images/admin-intro-review.png" width="260" alt="介绍审核：待审草稿可改写，通过后立即上线">
+</p>
+
+<p align="center">
+  <img src="docs/images/admin-links.png" width="620" alt="外链管理：一键补全高德地点页外链并检测有效性">
+</p>
+
+> 截图取自本地开发环境（演示数据），脚本：[`scripts/dev/screenshots.cjs`](scripts/dev/screenshots.cjs)（需先 `scripts\dev.ps1` 起服务）。景点图片由高德地点页实时提供，只做展示，不下载、不缓存。
+
 ## 功能
 
 - **规划**：表单 / 对话 / 攻略导入三种入口，异步生成任务；对话由大模型理解自然语言，条件齐了直接生成
