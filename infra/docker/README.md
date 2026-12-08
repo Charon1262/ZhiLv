@@ -102,5 +102,17 @@ docker compose --env-file infra/docker/.env `
 管理端在 `/admin/` 子路径下，构建时通过 `ADMIN_BASE=/admin/` 切换 vite 的 `base`，
 路由用 `createWebHistory(import.meta.env.BASE_URL)` 跟随，开发期仍是根路径。
 
+### 高德地图 Key（构建期注入）
+
+C 端方案页的地图卡用高德 JS API，Key 属**前端公开配置**（靠控制台安全域名约束），
+构建期通过 build args 打进静态产物，**不写进仓库**：
+
+1. 在 `infra/docker/.env` 里填 `VITE_AMAP_JS_KEY=<你的 Web端(JS API) Key>`；
+2. `Dockerfile.web` 用 `ARG VITE_AMAP_JS_KEY` 接收，`docker-compose.app.yml` 的 `build.args` 从上面这个环境变量取值；
+3. 留空也能构建：前端会走「地图暂不可用，可继续看时间轴」的降级，不影响方案页其它功能。
+
+本地 `pnpm dev` 时同理，Key 放在 `apps/web/.env`（已 gitignore）。
+上线前记得在高德控制台把实际域名加入该 Key 的**安全域名**，否则 Key 可被任意第三方复用。
+
 > 同一台机器上同时跑 `scripts\dev.ps1` 与本容器栈时，两者共享同一个 Redis 队列，
 > 生成任务可能被任一 worker 取走。日常开发建议只留一种。
