@@ -94,13 +94,26 @@ MINIO_CONSOLE_PORT=9001
 MINIO_BUCKET=zhilv
 WEB_PORT=$WEB_PORT
 APP_ENV=$APP_ENV
+# 高德 Web 端(JS API) Key：公开配置，构建时注入前端；留空则方案页地图卡降级
+VITE_AMAP_JS_KEY=${VITE_AMAP_JS_KEY:-}
 EOF
   chmod 600 infra/docker/.env
   ok "已生成 infra/docker/.env（随机数据库与存储密码）"
 else
   # 端口可能被改成 80，确保与传入值一致
   sed -i "s/^WEB_PORT=.*/WEB_PORT=$WEB_PORT/" infra/docker/.env
+  # 旧版本的 .env 没有地图 Key 这一行：补一个空值，避免构建时静默降级
+  if ! grep -q '^VITE_AMAP_JS_KEY=' infra/docker/.env; then
+    printf 'VITE_AMAP_JS_KEY=%s\n' "${VITE_AMAP_JS_KEY:-}" >> infra/docker/.env
+    ok "已为既有 .env 补上 VITE_AMAP_JS_KEY"
+  fi
   ok "复用已有 infra/docker/.env（未改动密码）"
+fi
+
+AMAP_JS_KEY_VALUE=$(grep -E '^VITE_AMAP_JS_KEY=' infra/docker/.env | cut -d= -f2- || true)
+if [ -z "${AMAP_JS_KEY_VALUE:-}" ]; then
+  warn "VITE_AMAP_JS_KEY 为空：方案页地图卡会降级为「地图暂不可用」（其它功能不受影响）"
+  warn "需要地图请执行：export VITE_AMAP_JS_KEY=<高德 Web端(JS API) Key> 后重跑本脚本"
 fi
 
 if [ ! -f apps/server/.env ]; then
@@ -217,6 +230,11 @@ printf "\n${GREEN}================ 部署完成 ================${NC}\n"
 printf "C 端      : http://%s%s/\n" "$IP" "$PORT_SUFFIX"
 printf "运营后台  : http://%s%s/admin/\n" "$IP" "$PORT_SUFFIX"
 printf "接口健康  : http://%s%s/api/v1/health\n" "$IP" "$PORT_SUFFIX"
+if [ -n "${AMAP_JS_KEY_VALUE:-}" ]; then
+  printf "方案地图  : 已启用（构建期已注入高德 Key）\n"
+else
+  printf "方案地图  : 未启用（VITE_AMAP_JS_KEY 为空，页面自动降级）\n"
+fi
 printf "\nC 端登录：任意手机号 + 验证码 %s\n" "$DEMO_CODE"
 if [ -n "$ADMIN_PASSWORD" ]; then
   printf "后台账号：admin / %s\n" "$ADMIN_PASSWORD"

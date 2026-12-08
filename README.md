@@ -114,6 +114,34 @@ powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1 -App
 
 前端与接口同源，无需配置跨域。
 
+## 服务器部署（Linux 云主机）
+
+```bash
+# 首次或更新后：拉代码 → 构建镜像 → 迁移 → 空库时灌种子
+bash scripts/deploy-server.sh
+
+# 小内存机器（构建吃内存）：本机构建后 docker save 上传，服务器上 docker load，再
+bash scripts/deploy-server.sh --no-build
+
+bash scripts/deploy-server.sh --status   # 看状态
+bash scripts/deploy-server.sh --stop     # 停应用容器（保留数据）
+```
+
+默认落在 `/opt/zhilv`，对外端口 `WEB_PORT`（默认 80），nginx 同时托管 C 端、`/admin/` 与 `/api/`。
+
+**方案页地图需要高德 Web 端(JS API) Key**，它是构建期注入的：
+
+```bash
+export VITE_AMAP_JS_KEY=<你的 Web端(JS API) Key>   # 写进 infra/docker/.env 的同名变量
+bash scripts/deploy-server.sh                      # 会重建 web 镜像
+```
+
+Key 为空也能跑，只是地图卡降级为「地图暂不可用」。另外要到高德控制台把**实际访问的域名**加入该 Key 的安全域名，
+否则任何拿到 Key 的人都能用你的配额。
+
+> 演示脚本默认 `APP_ENV=development`、固定验证码 `123456`，**任何知道地址的人都能登录任意手机号**；
+> 演示结束请 `--stop`，或改为 `APP_ENV=production` 并接入真实短信。
+
 ## 常用命令
 
 ```powershell
