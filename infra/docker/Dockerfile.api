@@ -9,6 +9,11 @@ RUN corepack enable
 
 WORKDIR /app
 
+# 国内网络下 corepack 拉 pnpm、pnpm 拉依赖默认都走 npm 官方源，构建会长时间卡在
+# 「安装依赖」这一步。仓库根的 .npmrc 已指向镜像源，这里必须一并复制进镜像。
+ENV COREPACK_NPM_REGISTRY=https://registry.npmmirror.com
+COPY .npmrc ./
+
 # 先只复制清单，让依赖层能被缓存
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.base.json ./
 COPY packages/contracts/package.json packages/contracts/
