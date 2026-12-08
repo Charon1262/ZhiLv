@@ -43,6 +43,8 @@ export class AmapPhotoService {
   private readonly logger = new Logger(AmapPhotoService.name);
   private readonly key: string;
   private readonly enabled: boolean;
+  /** 列表/时间轴的批量封面开关（AMAP_PHOTO_LIST_ENABLED）：配额吃紧时可单独关掉，不影响详情页 */
+  private readonly listAllowed: boolean;
   private readonly timeoutMs: number;
   /** 相邻两次请求的最小间隔（毫秒），由 AMAP_PHOTO_QPS 折算 */
   private readonly minIntervalMs: number;
@@ -55,6 +57,7 @@ export class AmapPhotoService {
   constructor(config: ConfigService) {
     this.key = config.get<string>('AMAP_KEY') ?? '';
     this.enabled = (config.get<string>('AMAP_PHOTO_ENABLED') ?? 'true') !== 'false';
+    this.listAllowed = (config.get<string>('AMAP_PHOTO_LIST_ENABLED') ?? 'true') !== 'false';
     const qps = Number(config.get<string>('AMAP_PHOTO_QPS') ?? '3');
     this.minIntervalMs = Number.isFinite(qps) && qps > 0 ? Math.ceil(1000 / qps) : 334;
     const timeout = Number(config.get<string>('AMAP_PHOTO_TIMEOUT_MS') ?? '1200');
@@ -63,6 +66,11 @@ export class AmapPhotoService {
 
   get configured(): boolean {
     return this.enabled && this.key.trim().length > 0;
+  }
+
+  /** 批量封面（城市列表、行程时间轴）是否可用；详情页只看 configured */
+  get listEnabled(): boolean {
+    return this.configured && this.listAllowed;
   }
 
   /**

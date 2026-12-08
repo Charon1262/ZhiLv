@@ -58,6 +58,28 @@ export interface PoiPhoto {
   url: string;
 }
 
+/**
+ * 列表卡片封面：只给「没有自有封面」的点位实时取一张高德图。
+ * 与详情页同一合规口径：只展示，不落库、不缓存。
+ */
+export interface PoiCoverItem {
+  poiId: number;
+  url: string;
+}
+
+/** 一次最多 6 个点位，避免单次请求打爆高德配额（见 08 §17） */
+export const POI_COVER_LIMIT = 6;
+
+export const poiCoversQuerySchema = z.object({
+  ids: z
+    .string()
+    .trim()
+    .regex(/^\d+(,\d+)*$/, 'ids 应为逗号分隔的点位 id')
+    .refine((value) => value.split(',').length <= POI_COVER_LIMIT, {
+      message: `一次最多取 ${POI_COVER_LIMIT} 个点位的封面`,
+    }),
+});
+
 export interface PoiDetail extends PoiCard {
   destination: { id: number; name: string; cityCode: string };
   links: PoiExternalLink[];

@@ -20,6 +20,7 @@ import type {
   ProposalDetail,
   FavoriteItem,
   PoiCard,
+  PoiCoverItem,
   DestinationWeather,
   PoiDetail,
   TagGroupsResponse,
@@ -316,6 +317,14 @@ export function fetchDestinationPois(destinationId: number, poiType?: string): P
 
 export function fetchPoi(poiId: number): Promise<PoiDetail> {
   return http.get<PoiDetail>(`/v1/pois/${poiId}`);
+}
+
+/**
+ * 列表卡片封面：只给没有自有封面的点位实时取高德图（08 §17，04 §3.23）。
+ * 一次最多 6 个；返回里没有的 id 保持占位，不是错误。
+ */
+export function fetchPoiCovers(poiIds: number[]): Promise<PoiCoverItem[]> {
+  return http.get<PoiCoverItem[]>(`/v1/pois/covers?ids=${poiIds.join(',')}`);
 }
 
 export function fetchTagGroups(): Promise<TagGroupsResponse> {

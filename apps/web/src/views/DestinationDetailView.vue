@@ -61,6 +61,19 @@
         @click="openPoi(poi.id)"
         @keyup.enter="openPoi(poi.id)"
       >
+        <!-- 自有封面优先；没有时按城市列表上限取一张高德实时图，取不到保留占位 -->
+        <div :class="['poi__thumb', coverOf(poi) ? '' : 'poi__thumb--plain']">
+          <img
+            v-if="coverOf(poi)"
+            :src="coverOf(poi) ?? ''"
+            :alt="poi.name"
+            class="poi__thumb-img"
+            loading="lazy"
+            @error="onCoverError(poi)"
+          />
+          <span v-else class="poi__thumb-text">{{ poi.name.slice(0, 2) }}</span>
+        </div>
+
         <div class="poi__main">
           <div class="poi__head">
             <h2 class="poi__name">{{ poi.name }}</h2>
@@ -95,6 +108,7 @@ import {
   fetchDestinationTips,
   fetchDestinations,
   fetchFavorites,
+  fetchPoiCovers,
   removeFavorite,
 } from '@/api/http';
 
@@ -126,6 +140,52 @@ const error = ref('');
 const activeType = ref<string>('');
 const favorited = reactive(new Map<number, number>());
 
+/* ---------- 卡片封面：自有封面优先，缺图时按城市取一批实时图（08 §17） ---------- */
+
+/** 单次与单页都最多 6 个：这是列表页，不能像详情页那样按需无限取 */
+const COVER_BATCH = 6;
+/** 实时封面只留在内存里，合规要求图片不落库不缓存 */
+const liveCovers = ref<Record<number, string>>({});
+const failedCoverIds = ref<number[]>([]);
+/** 每次进入城市页只取一批，切分类不重复消耗配额 */
+let coversRequested = false;
+
+function coverOf(poi: PoiCard): string | null {
+  if (poi.coverUrl) return poi.coverUrl;
+  if (failedCoverIds.value.includes(poi.id)) return null;
+  return liveCovers.value[poi.id] ?? null;
+}
+
+function onCoverError(poi: PoiCard): void {
+  if (poi.coverUrl) {
+    poi.coverUrl = null;
+    return;
+  }
+  if (!failedCoverIds.value.includes(poi.id)) {
+    failedCoverIds.value = [...failedCoverIds.value, poi.id];
+  }
+}
+
+async function loadCovers(): Promise<void> {
+  if (coversRequested) return;
+  const ids = pois.value
+    .filter((poi) => !poi.coverUrl && !liveCovers.value[poi.id])
+    .slice(0, COVER_BATCH)
+    .map((poi) => poi.id);
+  if (ids.length === 0) return;
+
+  coversRequested = true;
+  try {
+    const items = await fetchPoiCovers(ids);
+    if (items.length === 0) return;
+    const next = { ...liveCovers.value };
+    for (const item of items) next[item.poiId] = item.url;
+    liveCovers.value = next;
+  } catch {
+    // 取图失败不打扰用户：保留占位，详情页仍可看图
+  }
+}
+
 const filters = [
   { label: '全部', value: '' },
   { label: '景点', value: 'sight' },
@@ -150,6 +210,7 @@ async function load(): Promise<void> {
     city.value = dests.find((item) => item.id === destinationId.value) ?? null;
     pois.value = list;
     tips.value = tipList;
+    void loadCovers();
   } catch (err) {
     error.value = `加载失败：${(err as Error).message}`;
   } finally {
@@ -353,6 +414,42 @@ onMounted(async () => {
   background: var(--zl-color-primary-bg);
   color: var(--zl-color-primary);
   font-weight: 600;
+}
+
+.poi {
+  display: flex;
+  align-items: stretch;
+  gap: var(--zl-space-3);
+}
+
+/* 缩略图：缺图时用主题浅底 + 名称首字，和时间轴卡片的占位逻辑保持一致 */
+.poi__thumb {
+  position: relative;
+  flex: none;
+  width: 84px;
+  height: 84px;
+  border-radius: var(--zl-radius-md);
+  overflow: hidden;
+  background: var(--zl-color-primary-bg);
+}
+
+.poi__thumb--plain {
+  display: grid;
+  place-items: center;
+}
+
+.poi__thumb-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.poi__thumb-text {
+  font-size: var(--zl-font-lg);
+  font-weight: 600;
+  color: var(--zl-color-primary);
+  opacity: 0.7;
 }
 
 .poi__head {

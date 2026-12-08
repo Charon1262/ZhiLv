@@ -35,6 +35,14 @@ export interface PoiDetailRow
   photoQuery: { name: string; cityName: string; vendorRef: string | null };
 }
 
+/** 列表卡片取封面的候选行 */
+export interface PoiCoverCandidate {
+  id: string;
+  name: string;
+  city_name: string;
+  vendor_ref: string | null;
+}
+
 @Injectable()
 export class BrowseRepository {
   constructor(private readonly db: DbService) {}
@@ -162,6 +170,26 @@ export class BrowseRepository {
       groups[row.domain]?.push({ id: Number(row.id), name: row.name });
     }
     return groups;
+  }
+
+  /**
+   * 列表卡片封面候选：只取可见且没有自有封面的点位（有图的不浪费配额）。
+   * 一次最多 limit 个，调用方已按 6 个截断。
+   */
+  async listCoverCandidatesByIds(ids: number[], limit: number): Promise<PoiCoverCandidate[]> {
+    if (ids.length === 0) return [];
+    const { rows } = await this.db.query(
+      `select p.id, p.name, d.name as city_name, p.vendor_ref
+         from poi p
+         join destination d on d.id = p.destination_id
+        where p.id = any($1::bigint[])
+          and p.status = 'visible'
+          and (p.cover_url is null or p.cover_url = '')
+        order by p.id
+        limit $2`,
+      [ids, limit],
+    );
+    return rows as PoiCoverCandidate[];
   }
 
   private toCard(row: Record<string, unknown> | PoiRow): PoiCard {

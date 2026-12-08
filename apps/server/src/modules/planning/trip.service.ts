@@ -58,6 +58,7 @@ export class TripService {
    */
   async listDayCovers(tripId: number, dayId: number, userId: number): Promise<TripCoverItem[]> {
     await this.requireTrip(tripId, userId);
+    if (!this.photos.listEnabled) return [];
 
     const candidates = await this.repo.listCoverCandidates(tripId, dayId, COVER_LIMIT);
     const items: TripCoverItem[] = [];

@@ -27,7 +27,7 @@ function makeService(options: {
     listCoverCandidates: vi.fn(async () => candidates),
   } as unknown as TripRepository;
 
-  const photos = { fetchPhotos } as unknown as AmapPhotoService;
+  const photos = { fetchPhotos, listEnabled: true } as unknown as AmapPhotoService;
 
   const service = new TripService(
     repo,
