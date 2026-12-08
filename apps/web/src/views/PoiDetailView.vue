@@ -106,6 +106,7 @@
           target="_blank"
           rel="noopener noreferrer"
           class="link-row"
+          @click="onOutlinkClick(link.platform)"
         >
           <span>{{ link.platform }}</span>
           <van-icon name="arrow" size="13" />
@@ -150,7 +151,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { showToast } from 'vant';
 import type { PoiDetail } from '@zhilv/contracts';
-import { addFavorite, fetchFavorites, fetchPoi, removeFavorite } from '@/api/http';
+import { addFavorite, fetchFavorites, fetchPoi, removeFavorite, reportEvent } from '@/api/http';
 import PhotoViewer from '@/components/PhotoViewer.vue';
 
 const route = useRoute();
@@ -211,6 +212,16 @@ function back(): void {
 
 function goPlan(): void {
   void router.push('/plan');
+}
+
+/** 外链点击埋点（FR-DATA-01）：新标签打开不影响当前页，fire-and-forget 即可 */
+function onOutlinkClick(platform: string): void {
+  const current = poi.value;
+  if (!current) return;
+  reportEvent({
+    eventName: 'outlink_clicked',
+    props: { platform, targetType: 'poi', poiId: current.id },
+  });
 }
 
 /** 封面加载失败：是实时图片就剔掉换下一张/自有图，是自有图就退到渐变 */

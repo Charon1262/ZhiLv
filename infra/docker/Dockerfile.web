@@ -24,6 +24,12 @@ COPY apps/web apps/web
 COPY apps/admin apps/admin
 
 # 两个前端都依赖 contracts 的类型与常量
+# 高德 Web 端(JS API) Key：公开配置，构建时注入，不落仓库。
+# 来源见 infra/docker/.env 的 VITE_AMAP_JS_KEY（由 docker-compose.app.yml 的 build.args 传入）。
+# 留空时前端地图卡自动降级为「地图暂不可用」，不影响其它功能。
+ARG VITE_AMAP_JS_KEY=""
+ENV VITE_AMAP_JS_KEY=$VITE_AMAP_JS_KEY
+
 RUN pnpm --filter @zhilv/contracts build \
  && pnpm --filter @zhilv/web build \
  && ADMIN_BASE=/admin/ pnpm --filter @zhilv/admin build

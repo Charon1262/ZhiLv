@@ -5,6 +5,7 @@ import type {
   BudgetAdjustResult,
   Condition,
   ConstraintReport,
+  Coordinate,
   HomeTrip,
   MemberRole,
   NodeCandidate,
@@ -121,6 +122,7 @@ export class TripService {
         openHours: node.open_hours,
         address: node.address,
         avgCost: node.avg_cost,
+        coordinate: toCoordinate(node.lat, node.lng),
         tags: node.tags ?? [],
         sourceType: node.source_type as NodeSource,
         isPendingInfo: node.is_pending_info,
@@ -646,4 +648,20 @@ function toDateString(value: string | Date): string {
 /** pg 的 time 类型返回 HH:mm:ss，接口只暴露 HH:mm */
 function trimTime(value: string | null): string | null {
   return value ? value.slice(0, 5) : null;
+}
+
+/**
+ * 节点坐标：poi 的 numeric(9,6) 经 pg 返回字符串，必须转成数字再暴露。
+ * 两列缺一即视为无坐标——缺半边时宁可不出坐标，也不能把 0 当经度（BR-21）。
+ * 导出供单测直接覆盖边界，不必为了测这个去构造整个 TripService。
+ */
+export function toCoordinate(lat: string | null, lng: string | null): Coordinate | null {
+  if (lat === null || lng === null) return null;
+
+  const latValue = Number(lat);
+  const lngValue = Number(lng);
+  if (!Number.isFinite(latValue) || !Number.isFinite(lngValue)) return null;
+  if (latValue < -90 || latValue > 90 || lngValue < -180 || lngValue > 180) return null;
+
+  return { lat: latValue, lng: lngValue };
 }

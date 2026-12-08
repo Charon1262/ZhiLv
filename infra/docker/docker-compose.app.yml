@@ -71,6 +71,9 @@ services:
     build:
       context: ../..
       dockerfile: infra/docker/Dockerfile.web
+      args:
+        # 高德 Web 端(JS API) Key：来自 infra/docker/.env，构建期注入前端；为空则地图降级
+        VITE_AMAP_JS_KEY: ${VITE_AMAP_JS_KEY:-}
     image: zhilv-web:local
     container_name: zhilv-web
     restart: unless-stopped

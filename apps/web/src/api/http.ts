@@ -1,6 +1,7 @@
 import { createApiClient } from '@zhilv/api-client';
 import type {
   AgreementInfo,
+  AnalyticsEventInput,
   AvatarUploadResult,
   DeactivationInfo,
   GenerateAccepted,
@@ -395,4 +396,28 @@ export function fetchWeather(input: {
     ? `destinationId=${input.destinationId}`
     : `city=${encodeURIComponent(input.city ?? '')}`;
   return http.get<DestinationWeather>(`/v1/weather?${query}`);
+}
+
+/* ---------------------------- 埋点上报（M20 / 04 §3.21） ---------------------------- */
+
+/**
+ * 前端行为埋点：fire-and-forget，失败静默。
+ *
+ * 用 fetch + keepalive 而不是 navigator.sendBeacon：sendBeacon 无法带 Authorization 头，
+ * 而登录态事件必须归到用户。keepalive 同样保证页面跳转/关闭时请求不中断。
+ */
+export function reportEvent(input: AnalyticsEventInput): void {
+  const base = import.meta.env.VITE_API_BASE ?? '/api';
+  const token = getToken();
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  void fetch(`${base}/v1/events`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(input),
+    keepalive: true,
+  }).catch(() => {
+    // 埋点失败不得影响用户操作
+  });
 }

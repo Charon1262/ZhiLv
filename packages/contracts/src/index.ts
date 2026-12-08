@@ -23,3 +23,4 @@ export * from './admin-tag';
 export * from './proposal';
 export * from './checklist';
 export * from './weather';
+export * from './analytics';

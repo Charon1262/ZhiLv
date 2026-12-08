@@ -107,6 +107,8 @@ export interface NodeRow {
   open_hours: string | null;
   address: string | null;
   avg_cost: string | null;
+  lat: string | null;
+  lng: string | null;
   tags: string[] | null;
 }
 
@@ -253,6 +255,7 @@ export class TripRepository {
               n.transport_cost, n.transport_mode, n.transport_minutes, n.time_confidence,
               n.reason_text, n.source_type, n.is_pending_info,
               p.cover_url, p.open_hours, p.address, p.avg_cost::text as avg_cost,
+              p.lat::text as lat, p.lng::text as lng,
               coalesce(
                 (select array_agg(t.name order by t.name)
                    from poi_tag pt join tag t on t.id = pt.tag_id

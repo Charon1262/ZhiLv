@@ -279,6 +279,16 @@
         <p class="tiny adjust-hint">应用后仍超支可以继续调整；也可以保留当前方案，按硬约束如实标出超出额。</p>
       </section>
 
+      <!-- 全程地图（09 §4）：默认折叠，展开时才加载高德 SDK -->
+      <TripMapCard
+        v-if="trip"
+        :nodes="mapNodes"
+        :day-count="trip.dayCount"
+        @select="openNodeById"
+        @expanded="onMapExpanded"
+        @load-failed="onMapLoadFailed"
+      />
+
       <!-- 当天时间轴 -->
       <section v-if="activeDayData" class="timeline">
         <div class="timeline__head">
@@ -500,6 +510,9 @@
           想调整这个节点？先点下方「编辑行程」进入编辑模式。
         </p>
         <div class="node-detail__actions">
+          <van-button v-if="detailNavUrl" block plain type="primary" @click="openNavigation">
+            导航到此地点
+          </van-button>
           <van-button v-if="detailNode.poiId" block plain @click="openPoiPage(detailNode.poiId)">
             查看完整介绍
           </van-button>
@@ -620,6 +633,7 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import WeatherCard from '@/components/WeatherCard.vue';
+import TripMapCard from '@/components/TripMapCard.vue';
 import { showConfirmDialog, showToast } from 'vant';
 import type {
   BudgetAdjustOption,
@@ -657,11 +671,13 @@ import {
   removeMember,
   removeNode,
   replaceNode,
+  reportEvent,
   transferOwner,
   updateChecklistItem,
   updateNode,
   validateTrip,
 } from '@/api/http';
+import { buildAmapNavigationUrl, navModeOf } from '@/utils/navigation';
 
 const route = useRoute();
 const router = useRouter();
@@ -929,6 +945,9 @@ const totalNodes = computed(
   () => trip.value?.days.reduce((sum, day) => sum + day.nodes.length, 0) ?? 0,
 );
 
+/** 地图卡点位序列：按天与节点顺序摊平，与时间轴阅读顺序一致 */
+const mapNodes = computed<TripNode[]>(() => trip.value?.days.flatMap((day) => day.nodes) ?? []);
+
 const activeDayData = computed(
   () => trip.value?.days.find((day) => day.id === activeDay.value) ?? trip.value?.days[0] ?? null,
 );
@@ -1092,11 +1111,75 @@ function openNode(node: TripNode): void {
   nodeSheet.value = true;
 }
 
+/** 地图标记点击：与时间轴点击走同一入口，编辑态行为保持一致 */
+function openNodeById(nodeId: number): void {
+  const node = mapNodes.value.find((item) => item.id === nodeId);
+  if (!node) return;
+  openNode(node);
+}
+
+function onMapExpanded(payload: {
+  pointCount: number;
+  missingCoordCount: number;
+  loadMs: number;
+}): void {
+  reportEvent({
+    eventName: 'map_expanded',
+    tripId: tripId.value,
+    props: {
+      pointCount: payload.pointCount,
+      missingCoordCount: payload.missingCoordCount,
+      loadMs: payload.loadMs,
+    },
+  });
+}
+
+function onMapLoadFailed(payload: { reason: 'key' | 'load' | 'timeout'; host: string }): void {
+  reportEvent({
+    eventName: 'map_load_failed',
+    tripId: tripId.value,
+    props: { reason: payload.reason, host: payload.host },
+  });
+}
+
 /** 从详情弹层直接进入编辑，省得用户再找底部按钮 */
 /** 跳到内容详情页（同一 POI 的完整介绍） */
 function openPoiPage(poiId: number): void {
   detailSheet.value = false;
   void router.push(`/pois/${poiId}`);
+}
+
+/** 无坐标的节点不提供导航入口（09 §5.3），按钮直接不渲染而不是置灰 */
+const detailNavUrl = computed(() => {
+  const node = detailNode.value;
+  if (!node?.coordinate) return null;
+  return buildAmapNavigationUrl({
+    name: node.name,
+    coordinate: node.coordinate,
+    mode: navModeOf(node.transport?.mode),
+  });
+});
+
+/**
+ * 当前页跳高德 URI：移动端由高德 App 承接路线，用户返回后仍停在方案页，
+ * 因此不做新标签页打开。
+ */
+function openNavigation(): void {
+  const node = detailNode.value;
+  const url = detailNavUrl.value;
+  if (!node || !url) return;
+
+  reportEvent({
+    eventName: 'node_navigate_clicked',
+    tripId: tripId.value,
+    props: {
+      nodeId: node.id,
+      nodeType: node.nodeType,
+      mode: navModeOf(node.transport?.mode),
+      platform: 'mobile',
+    },
+  });
+  window.location.href = url;
 }
 
 function enterEditFromDetail(): void {

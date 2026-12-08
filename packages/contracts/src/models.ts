@@ -119,6 +119,17 @@ export interface TripNode {
   tags?: string[];
   /** 点位人均价，用于卡片上的「门票/人均」展示 */
   avgCost?: string | null;
+  /**
+   * 关联点位的坐标（GCJ-02，BR-21）；由 poi.lat/lng 派生，不单独存储。
+   * 自定义节点、攻略未核实占位节点、内容缺坐标时均为 null。
+   */
+  coordinate?: Coordinate | null;
+}
+
+/** 地图坐标：GCJ-02（高德坐标系），见 BR-21 */
+export interface Coordinate {
+  lat: number;
+  lng: number;
 }
 
 export interface TripDay {
