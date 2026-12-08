@@ -116,3 +116,16 @@ C 端方案页的地图卡用高德 JS API，Key 属**前端公开配置**（靠
 
 > 同一台机器上同时跑 `scripts\dev.ps1` 与本容器栈时，两者共享同一个 Redis 队列，
 > 生成任务可能被任一 worker 取走。日常开发建议只留一种。
+
+**开发态与容器栈的切换**（推荐日常只留一种）：
+
+```powershell
+# 只停应用容器（api / worker / web），保留 PG / Redis / MinIO —— 开发态需要它们常驻
+docker stop zhilv-api zhilv-worker zhilv-web
+
+# 需要演示时再拉起（镜像已存在，不会重新构建）
+powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1 -App
+```
+
+注意 `scripts\deploy.ps1 -Down -App` 会把**基础设施一起停掉**，本地 `pnpm dev` 也会随之挂掉；
+开发期间停容器栈请用上面的 `docker stop`。
